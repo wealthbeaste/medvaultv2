@@ -2138,7 +2138,11 @@ async function runMigrations() {
     )`,
     `CREATE INDEX IF NOT EXISTS idx_whatsapp_sends_pharmacy ON whatsapp_sends(pharmacy_id, type, sent_at)`,
     `ALTER TABLE whatsapp_sends ADD COLUMN IF NOT EXISTS customer_id INTEGER REFERENCES customers(id)`,
-    `CREATE INDEX IF NOT EXISTS idx_whatsapp_sends_customer ON whatsapp_sends(customer_id, type, sent_at)`
+    `CREATE INDEX IF NOT EXISTS idx_whatsapp_sends_customer ON whatsapp_sends(customer_id, type, sent_at)`,
+
+    // ── Manual price add-on (pharmacy POS) ──────────────────
+    `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS manual_addon_amount NUMERIC(12,2) NOT NULL DEFAULT 0`,
+    `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS manual_addon_reason VARCHAR(255)`
 
   ];
 

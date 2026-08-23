@@ -16,7 +16,7 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       const voidClause = includeVoided ? '' : 'AND s.voided_at IS NULL';
       const [rows, countRes] = await Promise.all([
         query(
-          `SELECT s.*,json_agg(json_build_object('drug_name',si.drug_name,'quantity',si.quantity,'unit_price',si.unit_price,'total_price',si.total_price,'tax_type',si.tax_type,'tax_amount',si.tax_amount,'unit_label',si.unit_label)) as items
+          `SELECT s.*,json_agg(json_build_object('drug_name',si.drug_name,'quantity',si.quantity,'unit_price',si.unit_price,'total_price',si.total_price,'tax_type',si.tax_type,'tax_amount',si.tax_amount,'unit_label',si.unit_label,'manual_addon_amount',si.manual_addon_amount,'manual_addon_reason',si.manual_addon_reason)) as items
            FROM sales s LEFT JOIN sale_items si ON si.sale_id=s.id
            WHERE s.pharmacy_id=$1 ${voidClause} GROUP BY s.id ORDER BY s.created_at DESC LIMIT $2 OFFSET $3`,
           [pharmacyId, limit, offset]
@@ -194,7 +194,18 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
 
       let vatCollected = 0;
       for (const item of items) {
-        const lineTotal = item.unit_price * item.quantity;
+        // Manual flat add-on: staff can add an extra flat amount on top
+        // of the drug's existing unit price at sale time. A reason is
+        // mandatory whenever an add-on is applied, for auditability.
+        const addonAmount = parseFloat(item.addon_amount || 0) || 0;
+        if (addonAmount < 0)
+          return err(res, 400, 'VALIDATION_INVALID', 'addon_amount cannot be negative', 'items');
+        const addonReason = (item.addon_reason || '').trim();
+        if (addonAmount > 0 && !addonReason)
+          return err(res, 400, 'VALIDATION_REQUIRED', 'A reason is required when adding a manual price add-on', 'addon_reason');
+
+        const effectiveUnitPrice = item.unit_price + addonAmount;
+        const lineTotal = effectiveUnitPrice * item.quantity;
         // Prices are VAT-inclusive: the customer-facing price doesn't
         // change based on tax_type, we just work out how much of it is
         // VAT for reporting/receipt purposes. tax_amount = 0 for
@@ -207,10 +218,11 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
         const unitLabel = (item.drug_id && unitLabelByDrug[item.drug_id]) || item.unit_label || 'unit';
 
         await client.query(
-          `INSERT INTO sale_items (sale_id,drug_id,drug_name,quantity,unit_price,total_price,tax_type,tax_amount,unit_label)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          `INSERT INTO sale_items (sale_id,drug_id,drug_name,quantity,unit_price,total_price,tax_type,tax_amount,unit_label,manual_addon_amount,manual_addon_reason)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           [sale.id, item.drug_id || null, item.drug_name,
-           item.quantity, item.unit_price, lineTotal, taxType, taxAmount, unitLabel]
+           item.quantity, effectiveUnitPrice, lineTotal, taxType, taxAmount, unitLabel,
+           addonAmount, addonAmount > 0 ? addonReason : null]
         );
         if (item.drug_id) {
           await client.query(

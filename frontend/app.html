@@ -5690,6 +5690,7 @@ function addToCart(id) {
     drug_id: id, drug_name: d.name, unit_price: d.unit_price, quantity: 1,
     batch_number: d.batch_number || null, expiry_date: d.expiry_date || null,
     tax_type: d.tax_type || 'zero_rated', unit_label: d.unit_label || 'unit',
+    addon_amount: 0, addon_reason: '',
   });
   document.getElementById('drugSrch').value = '';
   document.getElementById('drugDrop').classList.remove('open');
@@ -5709,20 +5710,38 @@ function renderCart() {
     }
     const taxLabel = { vatable: 'VATABLE', zero_rated: 'ZERO-RATED', exempt: 'EXEMPT' }[c.tax_type] || 'ZERO-RATED';
     meta.push(`<span style="opacity:0.7">${taxLabel}</span>`);
+    const addonAmt = c.addon_amount || 0;
+    const effPrice = c.unit_price + addonAmt;
+    const addonLine = addonAmt > 0
+      ? `<div class="ciup" style="color:var(--accent)">+ UGX ${addonAmt.toLocaleString()} add-on${c.addon_reason ? ' · ' + c.addon_reason : ''} <span onclick="editAddon(${i})" style="text-decoration:underline;cursor:pointer">edit</span></div>`
+      : `<div class="ciup" style="opacity:0.7;cursor:pointer" onclick="editAddon(${i})">+ Add amount</div>`;
     return `<div class="citem">
-    <div><div class="cinm">${c.drug_name}</div><div class="ciup">UGX ${parseInt(c.unit_price).toLocaleString()} per ${c.unit_label||'unit'}${meta.length ? ' · ' + meta.join(' · ') : ''}</div></div>
+    <div><div class="cinm">${c.drug_name}</div><div class="ciup">UGX ${parseInt(c.unit_price).toLocaleString()} per ${c.unit_label||'unit'}${meta.length ? ' · ' + meta.join(' · ') : ''}</div>${addonLine}</div>
     <div class="qctrl"><button class="qbtn" onclick="cq(${i},-1)">−</button><div class="qnum">${c.quantity}</div><button class="qbtn" onclick="cq(${i},1)">+</button></div>
-    <div class="citot">UGX ${(c.unit_price*c.quantity).toLocaleString()}</div>
+    <div class="citot">UGX ${(effPrice*c.quantity).toLocaleString()}</div>
     <div class="cirm" onclick="cr(${i})">✕</div>
   </div>`;
   }).join('');
   document.getElementById('chargeBtn').disabled = false;
   const _db=document.getElementById('dispatchBtn'); if(_db) _db.disabled=false;
 }
+function editAddon(i) {
+  const c = cart[i];
+  const amtStr = prompt('Add-on amount (UGX), flat, added on top of UGX ' + parseInt(c.unit_price).toLocaleString() + ':', c.addon_amount || '');
+  if (amtStr === null) return;
+  const amt = parseFloat(amtStr) || 0;
+  if (amt < 0) { showToast('Amount cannot be negative','warn'); return; }
+  if (amt === 0) { c.addon_amount = 0; c.addon_reason = ''; renderCart(); updTotals(); return; }
+  const reason = prompt('Reason for this add-on (required):', c.addon_reason || '');
+  if (!reason || !reason.trim()) { showToast('A reason is required for a price add-on','warn'); return; }
+  c.addon_amount = amt;
+  c.addon_reason = reason.trim();
+  renderCart(); updTotals();
+}
 function cq(i,d){cart[i].quantity+=d;if(cart[i].quantity<=0)cart.splice(i,1);renderCart();updTotals();}
 function cr(i){cart.splice(i,1);renderCart();updTotals();}
 function updTotals(){
-  const sub=cart.reduce((s,c)=>s+c.unit_price*c.quantity,0);
+  const sub=cart.reduce((s,c)=>s+(c.unit_price+(c.addon_amount||0))*c.quantity,0);
   const disc=parseFloat(document.getElementById('discInp')?.value)||0;
   const da=Math.round(sub*disc/100);const tot=sub-da;
   document.getElementById('tSub').textContent='UGX '+sub.toLocaleString();
@@ -5734,7 +5753,7 @@ function selPay(el){document.querySelectorAll('.pm').forEach(m=>m.classList.remo
 function completeSale() {
   if (!canRecordSale()) { showToast('⛔ Not allowed', 'warn'); return; }
   if (!cart.length) return;
-  const sub  = cart.reduce((s,c)=>s+c.unit_price*c.quantity,0);
+  const sub  = cart.reduce((s,c)=>s+(c.unit_price+(c.addon_amount||0))*c.quantity,0);
   const disc = parseFloat(document.getElementById('discInp').value)||0;
   const da   = Math.round(sub*disc/100);
   const tot  = sub-da;
@@ -5767,7 +5786,7 @@ function completeSale() {
   document.getElementById('rTot').textContent  = 'UGX '+tot.toLocaleString();
   document.getElementById('rPay').textContent  = payMethod;
   document.getElementById('rDisp').textContent = (getCurrentUser()?.name) || currentUser?.name || '—';
-  document.getElementById('rItems').innerHTML  = cart.map(c=>`<div class="ri"><span>${c.drug_name}</span><span style="text-align:center">${fmtQty(c.quantity,c.unit_label)}</span><span style="text-align:right">UGX ${(c.unit_price*c.quantity).toLocaleString()}</span></div>`).join('');
+  document.getElementById('rItems').innerHTML  = cart.map(c=>`<div class="ri"><span>${c.drug_name}</span><span style="text-align:center">${fmtQty(c.quantity,c.unit_label)}</span><span style="text-align:right">UGX ${((c.unit_price+(c.addon_amount||0))*c.quantity).toLocaleString()}</span></div>`).join('');
   document.getElementById('overlay').classList.add('open');
 
   // Stop any dispatch polling since we completed sale directly
