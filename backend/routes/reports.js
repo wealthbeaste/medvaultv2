@@ -414,4 +414,47 @@ module.exports = function registerReportsRoutes(app, { query, auth, can }) {
     } catch (e) { return err(res, 500, 'SERVER_ERROR', e.message); }
   });
 
+  // GET /api/reports/manual-addons
+  // Audit view of every manual flat price add-on applied at the pharmacy
+  // POS (sale_items.manual_addon_amount > 0), with the mandatory reason
+  // and who processed the sale.
+  app.get('/api/reports/manual-addons', auth, can('reports:financial'), async (req, res) => {
+    const { pharmacyId } = req.user;
+    const from = req.query.from || new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
+    const to   = req.query.to   || new Date().toISOString().slice(0,10);
+
+    try {
+      const [summary, rows] = await Promise.all([
+        query(
+          `SELECT COUNT(*) AS addon_count,
+                  COALESCE(SUM(si.manual_addon_amount * si.quantity), 0) AS total_addon_value
+           FROM sale_items si
+           JOIN sales s ON s.id = si.sale_id
+           WHERE s.pharmacy_id = $1 AND si.manual_addon_amount > 0
+             AND DATE(s.created_at) BETWEEN $2 AND $3 AND s.voided_at IS NULL`,
+          [pharmacyId, from, to]
+        ),
+        query(
+          `SELECT s.receipt_number, s.created_at, s.customer_name,
+                  si.drug_name, si.quantity, si.manual_addon_amount, si.manual_addon_reason,
+                  u.name AS sold_by
+           FROM sale_items si
+           JOIN sales s ON s.id = si.sale_id
+           LEFT JOIN users u ON u.id = s.user_id
+           WHERE s.pharmacy_id = $1 AND si.manual_addon_amount > 0
+             AND DATE(s.created_at) BETWEEN $2 AND $3 AND s.voided_at IS NULL
+           ORDER BY s.created_at DESC
+           LIMIT 500`,
+          [pharmacyId, from, to]
+        ),
+      ]);
+
+      res.json({
+        period: { from, to },
+        summary: summary.rows[0],
+        addons: rows.rows,
+      });
+    } catch (e) { return err(res, 500, 'SERVER_ERROR', e.message); }
+  });
+
 };

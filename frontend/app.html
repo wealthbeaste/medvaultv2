@@ -1358,6 +1358,7 @@ img,svg,video{max-width:100%;}
     <div class="nav-item" id="navWarehouse" onclick="go('warehouse',this)"><span class="nav-icon">🏭</span>Warehouse Count</div>
     <div class="nav-item" id="navLoyalty" onclick="go('loyalty',this)"><span class="nav-icon">⭐</span>Loyalty Programme</div>
     <div class="nav-item" id="navMargins" onclick="go('margins',this)"><span class="nav-icon">📈</span>Margin Report</div>
+    <div class="nav-item" id="navAddons" onclick="go('addons',this)"><span class="nav-icon">➕</span>Manual Add-ons</div>
     <div class="nav-item" id="navPurchasing" onclick="go('purchasing',this)"><span class="nav-icon">🏭</span>Purchasing Report</div>
     <div class="nav-item" id="navGRN" onclick="go('grn',this)"><span class="nav-icon">📥</span>Goods Received</div>
     <div class="nav-item" id="navReturns" onclick="go('returns',this)"><span class="nav-icon">↩️</span>Drug Returns</div>
@@ -2495,6 +2496,49 @@ Or open: https://app.medvault.ug</div>
   <!-- ═══════════════════════════════════════════════════════
        MARGINS REPORT
   ════════════════════════════════════════════════════════════ -->
+  <div class="page" id="page-addons">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px">
+      <div>
+        <div style="font-family:var(--display);font-weight:700;font-size:20px">➕ Manual Add-ons Report</div>
+        <div style="font-size:13px;color:var(--muted);margin-top:3px">Every manual price add-on applied at the POS, with reason and staff</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="date" id="addonFrom" style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:8px 12px;color:var(--text);font-family:var(--font);font-size:13px;outline:none">
+        <span style="color:var(--muted);font-size:13px">to</span>
+        <input type="date" id="addonTo" style="background:var(--s2);border:1px solid var(--border);border-radius:9px;padding:8px 12px;color:var(--text);font-family:var(--font);font-size:13px;outline:none">
+        <button onclick="loadAddonsReport()" class="btn btn-primary" style="padding:8px 16px;font-size:13px">Run Report</button>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:20px">
+      <div class="stat-card" style="padding:18px 20px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px;text-transform:uppercase">Add-ons Applied</div>
+        <div id="addCount" style="font-family:var(--display);font-weight:800;font-size:18px">—</div>
+      </div>
+      <div class="stat-card" style="padding:18px 20px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px;text-transform:uppercase">Total Add-on Value</div>
+        <div id="addTotal" style="font-family:var(--display);font-weight:800;font-size:18px;color:var(--accent)">—</div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden">
+      <table style="width:100%;border-collapse:collapse">
+        <thead>
+          <tr style="border-bottom:1px solid var(--border)">
+            <th style="text-align:left;padding:10px 16px;font-size:11px;color:var(--muted);text-transform:uppercase">Receipt</th>
+            <th style="text-align:left;padding:10px 16px;font-size:11px;color:var(--muted);text-transform:uppercase">Date</th>
+            <th style="text-align:left;padding:10px 16px;font-size:11px;color:var(--muted);text-transform:uppercase">Item</th>
+            <th style="text-align:right;padding:10px 16px;font-size:11px;color:var(--muted);text-transform:uppercase">Add-on</th>
+            <th style="text-align:left;padding:10px 16px;font-size:11px;color:var(--muted);text-transform:uppercase">Reason</th>
+            <th style="text-align:left;padding:10px 16px;font-size:11px;color:var(--muted);text-transform:uppercase">Staff</th>
+            <th style="text-align:left;padding:10px 16px;font-size:11px;color:var(--muted);text-transform:uppercase">Customer</th>
+          </tr>
+        </thead>
+        <tbody id="addonsTbody"><tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted)">Run the report to see results</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
   <div class="page" id="page-margins">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px">
       <div>
@@ -4513,6 +4557,7 @@ function canSee(page) {
     'daily-summary':   ['owner','manager'],
     'loyalty':         ['owner','manager'],
     'margins':         ['owner','manager'],
+    'addons':          ['owner','manager'],
     'purchasing':      ['owner','manager'],
     warehouse:         ['owner','manager','pharmacist'],
     'grn':             ['owner','manager','pharmacist'],
@@ -4546,7 +4591,7 @@ function canSee(page) {
     return plan === 'enterprise' || role === 'super_admin';
   }
   // NGO/Screening-only plan: hide pharmacy operations, keep clinical/reporting tools
-  const ngoHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','grn','loyalty','margins','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
+  const ngoHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
   if (plan === 'ngo_screening' && ngoHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4554,7 +4599,7 @@ function canSee(page) {
   // module + shared tools (dashboard, staff, offline-settings) visible.
   // Mirrors the ngoHidden carve-out above but keyed off business_type
   // (set per-org, independent of plan/billing) rather than plan.
-  const barOnlyHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','grn','loyalty','margins','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
+  const barOnlyHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
   if (getBusinessType() === 'bar' && barOnlyHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4607,6 +4652,7 @@ function applyRoleUI() {
     'grn':'navGRN',
   'loyalty':'navLoyalty',
   'margins':'navMargins',
+  'addons':'navAddons',
   'purchasing':'navPurchasing',
     'ap-ledger':'navAPLedger',
     'price-levels':'navPriceLevels',
@@ -5217,6 +5263,7 @@ const pageMeta = {
   'daily-summary':     {t:'📊 Daily Summary',            s:'Manager performance snapshot for the day'},
   'loyalty':           {t:'⭐ Loyalty Programme',         s:'Customer loyalty points and leaderboard'},
   'margins':           {t:'📈 Margin Report',             s:'Gross margin per drug and category'},
+  'addons':            {t:'➕ Manual Add-ons',              s:'Manual price add-ons applied at the POS, with reasons'},
   'purchasing':        {t:'🏭 Purchasing Report',         s:'Supplier spend and PO turnaround'},
   'erx':               {t:'🔗 E-Prescriptions',            s:'Portable QR prescriptions — fulfillable at any pharmacy'},
   'erx-referrals':     {t:'📨 Referrals to Fulfill',       s:'Prescriptions recommended to this pharmacy'},
@@ -7694,6 +7741,7 @@ go = function(page, el) {
   if (page === 'purchase-orders') loadPurchaseOrders();
   if (page === 'loyalty')         loadLoyaltyPage();
   if (page === 'margins')         initMarginPage();
+  if (page === 'addons')          initAddonsPage();
   if (page === 'purchasing')      initPurchasingPage();
   if (page === 'warehouse')       loadWarehousePage();
 };
@@ -10581,6 +10629,52 @@ async function viewLoyaltyHistory(customerId, name) {
       ).join('\n');
     alert(msg);
   } catch (_) { showToast('Could not load history', 'warn'); }
+}
+
+// ── MANUAL ADD-ONS REPORT ─────────────────────────────────────
+
+function initAddonsPage() {
+  const from = document.getElementById('addonFrom');
+  const to   = document.getElementById('addonTo');
+  if (from && !from.value) {
+    const d = new Date(); d.setDate(d.getDate() - 30);
+    from.value = d.toISOString().slice(0,10);
+  }
+  if (to && !to.value) to.value = new Date().toISOString().slice(0,10);
+  loadAddonsReport();
+}
+
+async function loadAddonsReport() {
+  const base = MedVaultOffline?.API_BASE || '';
+  const t    = localStorage.getItem('mv_token');
+  const from = document.getElementById('addonFrom')?.value;
+  const to   = document.getElementById('addonTo')?.value;
+  if (!t || !from || !to) { showToast('Select a date range', 'warn'); return; }
+  try {
+    const r    = await fetch(`${base}/api/reports/manual-addons?from=${from}&to=${to}`, { headers: { 'Authorization': 'Bearer ' + t } });
+    const data = await r.json();
+    if (!r.ok) { showToast(data.error || 'Error loading add-ons report', 'warn'); return; }
+    renderAddonsReport(data);
+  } catch (e) { showToast('Failed: ' + e.message, 'warn'); }
+}
+
+function renderAddonsReport(data) {
+  const s = data.summary || {};
+  const fmt = v => 'UGX ' + Math.round(parseFloat(v) || 0).toLocaleString();
+  document.getElementById('addCount').textContent = s.addon_count || 0;
+  document.getElementById('addTotal').textContent = fmt(s.total_addon_value);
+
+  const tbody = document.getElementById('addonsTbody');
+  const rows = data.addons || [];
+  tbody.innerHTML = rows.length ? rows.map(a => `<tr style="border-bottom:1px solid var(--border)">
+    <td style="padding:10px 16px;font-size:13px;font-weight:600">${a.receipt_number}</td>
+    <td style="padding:10px 16px;font-size:13px;color:var(--muted)">${new Date(a.created_at).toLocaleDateString('en-UG',{dateStyle:'medium'})}</td>
+    <td style="padding:10px 16px;font-size:13px">${a.drug_name} <span style="color:var(--muted)">×${a.quantity}</span></td>
+    <td style="padding:10px 16px;font-size:13px;text-align:right;font-weight:700;color:var(--accent)">+ UGX ${Math.round(parseFloat(a.manual_addon_amount)).toLocaleString()}</td>
+    <td style="padding:10px 16px;font-size:13px;color:var(--muted)">${a.manual_addon_reason || '—'}</td>
+    <td style="padding:10px 16px;font-size:13px">${a.sold_by || '—'}</td>
+    <td style="padding:10px 16px;font-size:13px;color:var(--muted)">${a.customer_name || 'Walk-in'}</td>
+  </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted)">No manual add-ons in this period</td></tr>';
 }
 
 // ── MARGIN REPORT ───────────────────────────────────────────────
