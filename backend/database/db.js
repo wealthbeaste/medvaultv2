@@ -13,10 +13,13 @@ function getPool() {
 
   const connStr = process.env.DATABASE_URL || '';
 
-  const cleanConn = connStr.includes('sslmode=')
-    ? connStr.replace(/sslmode=[^&]+/, 'sslmode=require')
-    : connStr + (connStr.includes('?') ? '&' : '?') + 'sslmode=require';
-
+// Let node-postgres handle SSL explicitly
+const cleanConn = connStr
+  .replace(/[?&]sslmode=[^&]*/gi, '')
+  .replace(/[?&]sslrootcert=[^&]*/gi, '')
+  .replace(/[?&]sslcert=[^&]*/gi, '')
+  .replace(/[?&]sslkey=[^&]*/gi, '')
+  .replace(/[?&]$/, '');
   pool = new Pool({
     connectionString: cleanConn,
     ssl: { rejectUnauthorized: false },
