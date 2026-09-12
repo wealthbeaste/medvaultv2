@@ -2145,7 +2145,42 @@ async function runMigrations() {
 
     // ── Manual price add-on (pharmacy POS) ──────────────────
     `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS manual_addon_amount NUMERIC(12,2) NOT NULL DEFAULT 0`,
-    `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS manual_addon_reason VARCHAR(255)`
+    `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS manual_addon_reason VARCHAR(255)`,
+
+    `CREATE TABLE IF NOT EXISTS stock_movements (
+      id                SERIAL PRIMARY KEY,
+      organisation_id   INTEGER REFERENCES organisations(id),
+      pharmacy_id       INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+      warehouse_id      INTEGER REFERENCES warehouses(id),
+      drug_id           INTEGER REFERENCES drugs(id),
+      batch_id          INTEGER REFERENCES drug_batches(id),
+      movement_type     VARCHAR(30) NOT NULL,
+      reference_type    VARCHAR(30),
+      reference_id      INTEGER,
+      quantity_in       INTEGER NOT NULL DEFAULT 0,
+      quantity_out      INTEGER NOT NULL DEFAULT 0,
+      balance_after     INTEGER,
+      unit_cost         NUMERIC(12,2),
+      user_id           INTEGER REFERENCES users(id),
+      device_id         VARCHAR(100),
+      reason            TEXT,
+      created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_stock_movements_pharmacy_drug ON stock_movements(pharmacy_id, drug_id, created_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_stock_movements_batch ON stock_movements(batch_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_stock_movements_reference ON stock_movements(reference_type, reference_id)`,
+
+    `CREATE TABLE IF NOT EXISTS sale_item_batch_allocations (
+      id            SERIAL PRIMARY KEY,
+      sale_item_id  INTEGER NOT NULL REFERENCES sale_items(id) ON DELETE CASCADE,
+      batch_id      INTEGER REFERENCES drug_batches(id),
+      quantity      INTEGER NOT NULL,
+      unit_cost     NUMERIC(12,2) NOT NULL DEFAULT 0,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_batch_allocations_sale_item ON sale_item_batch_allocations(sale_item_id)`,
+
+    `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS total_cost NUMERIC(12,2) NOT NULL DEFAULT 0`
 
   ];
 

@@ -1,5 +1,6 @@
 'use strict';
 const err = require('./_err');
+const { allocateFefo, reverseAllocations } = require('../inventory/fefo');
 
 module.exports = function registerSalesRoutes(app, { query, pool, getNextReceiptNumber, auth, validate, schemas, audit }) {
 
@@ -217,14 +218,57 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
         vatCollected += taxAmount;
         const unitLabel = (item.drug_id && unitLabelByDrug[item.drug_id]) || item.unit_label || 'unit';
 
-        await client.query(
+        const siRes = await client.query(
           `INSERT INTO sale_items (sale_id,drug_id,drug_name,quantity,unit_price,total_price,tax_type,tax_amount,unit_label,manual_addon_amount,manual_addon_reason)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
           [sale.id, item.drug_id || null, item.drug_name,
            item.quantity, effectiveUnitPrice, lineTotal, taxType, taxAmount, unitLabel,
            addonAmount, addonAmount > 0 ? addonReason : null]
         );
+        const saleItemId = siRes.rows[0].id;
+
         if (item.drug_id) {
+          const drugRes = await client.query(
+            `SELECT cost_price FROM drugs WHERE id=$1 AND pharmacy_id=$2`,
+            [item.drug_id, pharmacyId]
+          );
+          const fallbackCost = parseFloat(drugRes.rows[0]?.cost_price || 0);
+
+          const { allocations, unallocatedQty } = await allocateFefo(client, {
+            drugId: item.drug_id, pharmacyId, quantity: item.quantity,
+          });
+
+          let lineCost = 0;
+          for (const alloc of allocations) {
+            lineCost += alloc.quantity * alloc.unit_cost;
+            await client.query(
+              `INSERT INTO sale_item_batch_allocations (sale_item_id,batch_id,quantity,unit_cost)
+               VALUES ($1,$2,$3,$4)`,
+              [saleItemId, alloc.batch_id, alloc.quantity, alloc.unit_cost]
+            );
+            await client.query(
+              `INSERT INTO stock_movements
+                 (pharmacy_id,drug_id,batch_id,movement_type,reference_type,reference_id,
+                  quantity_out,unit_cost,user_id,reason)
+               VALUES ($1,$2,$3,'SALE','sale',$4,$5,$6,$7,$8)`,
+              [pharmacyId, item.drug_id, alloc.batch_id, sale.id,
+               alloc.quantity, alloc.unit_cost, userId || null, `Sale ${receiptNum}`]
+            );
+          }
+          if (unallocatedQty > 0) {
+            lineCost += unallocatedQty * fallbackCost;
+            await client.query(
+              `INSERT INTO stock_movements
+                 (pharmacy_id,drug_id,batch_id,movement_type,reference_type,reference_id,
+                  quantity_out,unit_cost,user_id,reason)
+               VALUES ($1,$2,NULL,'SALE','sale',$3,$4,$5,$6,$7)`,
+              [pharmacyId, item.drug_id, sale.id, unallocatedQty, fallbackCost,
+               userId || null, `Sale ${receiptNum} (untracked stock — no batch on record)`]
+            );
+          }
+
+          await client.query(`UPDATE sale_items SET total_cost=$1 WHERE id=$2`, [lineCost, saleItemId]);
+
           await client.query(
             `UPDATE drugs SET quantity=GREATEST(0,quantity-$1),updated_at=NOW()
              WHERE id=$2 AND pharmacy_id=$3`,
@@ -369,6 +413,24 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       const itemsRes = await client.query(`SELECT * FROM sale_items WHERE sale_id=$1`, [before.id]);
       for (const item of itemsRes.rows) {
         if (item.drug_id) {
+          const allocRes = await client.query(
+            `SELECT batch_id, quantity, unit_cost FROM sale_item_batch_allocations WHERE sale_item_id=$1`,
+            [item.id]
+          );
+          if (allocRes.rows.length) {
+            await reverseAllocations(client, allocRes.rows);
+            for (const alloc of allocRes.rows) {
+              await client.query(
+                `INSERT INTO stock_movements
+                   (pharmacy_id,drug_id,batch_id,movement_type,reference_type,reference_id,
+                    quantity_in,unit_cost,user_id,reason)
+                 VALUES ($1,$2,$3,'SALE_VOID','sale',$4,$5,$6,$7,$8)`,
+                [pharmacyId, item.drug_id, alloc.batch_id, before.id,
+                 alloc.quantity, alloc.unit_cost, userId || null, `Void: ${reason.trim()}`]
+              );
+            }
+          }
+
           await client.query(
             `UPDATE drugs SET quantity=quantity+$1, updated_at=NOW() WHERE id=$2 AND pharmacy_id=$3`,
             [item.quantity, item.drug_id, pharmacyId]
