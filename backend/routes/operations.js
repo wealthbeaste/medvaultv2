@@ -1,5 +1,6 @@
 'use strict';
 const err = require('./_err');
+const { allocateFefo } = require('../inventory/fefo');
 
 module.exports = function registerOperationsRoutes(app, { query, pool, getNextReceiptNumber, auth, can, validate, audit }) {
 
@@ -285,6 +286,48 @@ module.exports = function registerOperationsRoutes(app, { query, pool, getNextRe
         );
         insertedItems.push(siRes.rows[0]);
         if (item.drug_id) {
+          // Same batch handling as POST /api/sales: earliest expiry first,
+          // recorded per batch so receipts, voids and reports stay correct.
+          const saleItemId = siRes.rows[0].id;
+          const qty = Number(item.quantity);
+          const drugRes = await client.query(
+            `SELECT cost_price FROM drugs WHERE id=$1 AND pharmacy_id=$2`,
+            [item.drug_id, pharmacyId]
+          );
+          const fallbackCost = parseFloat(drugRes.rows[0]?.cost_price || 0);
+          const { allocations, unallocatedQty } = await allocateFefo(client, {
+            drugId: item.drug_id, pharmacyId, quantity: qty,
+          });
+          let lineCost = 0;
+          for (const alloc of allocations) {
+            lineCost += alloc.quantity * alloc.unit_cost;
+            await client.query(
+              `INSERT INTO sale_item_batch_allocations (sale_item_id,batch_id,quantity,unit_cost)
+               VALUES ($1,$2,$3,$4)`,
+              [saleItemId, alloc.batch_id, alloc.quantity, alloc.unit_cost]
+            );
+            await client.query(
+              `INSERT INTO stock_movements
+                 (pharmacy_id,drug_id,batch_id,movement_type,reference_type,reference_id,
+                  quantity_out,unit_cost,user_id,reason)
+               VALUES ($1,$2,$3,'SALE','sale',$4,$5,$6,$7,$8)`,
+              [pharmacyId, item.drug_id, alloc.batch_id, sale.id,
+               alloc.quantity, alloc.unit_cost, userId || null, `Sale ${receipt_number}`]
+            );
+          }
+          if (unallocatedQty > 0) {
+            lineCost += unallocatedQty * fallbackCost;
+            await client.query(
+              `INSERT INTO stock_movements
+                 (pharmacy_id,drug_id,batch_id,movement_type,reference_type,reference_id,
+                  quantity_out,unit_cost,user_id,reason)
+               VALUES ($1,$2,NULL,'SALE','sale',$3,$4,$5,$6,$7)`,
+              [pharmacyId, item.drug_id, sale.id, unallocatedQty, fallbackCost,
+               userId || null, `Sale ${receipt_number} (untracked stock — no batch on record)`]
+            );
+          }
+          await client.query(`UPDATE sale_items SET total_cost=$1 WHERE id=$2`, [lineCost, saleItemId]);
+
           await client.query(
             `UPDATE drugs SET quantity=GREATEST(0,quantity-$1),updated_at=NOW() WHERE id=$2 AND pharmacy_id=$3`,
             [item.quantity, item.drug_id, pharmacyId]
