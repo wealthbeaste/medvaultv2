@@ -456,6 +456,32 @@ async function runMigrations() {
     `ALTER TABLE stock_adjustments ADD COLUMN IF NOT EXISTS variance        INTEGER`,
     `ALTER TABLE stock_adjustments ADD COLUMN IF NOT EXISTS quantity_change INTEGER`,
 
+    // stock count sessions (staff count, manager accepts)
+    `CREATE TABLE IF NOT EXISTS stock_count_sessions (
+      id            SERIAL PRIMARY KEY,
+      pharmacy_id   INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+      title         VARCHAR(100) NOT NULL,
+      status        VARCHAR(20) NOT NULL DEFAULT 'open',
+      created_by    INTEGER,
+      submitted_by  INTEGER,
+      accepted_by   INTEGER,
+      value_change  NUMERIC(14,2),
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      submitted_at  TIMESTAMPTZ,
+      closed_at     TIMESTAMPTZ
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_count_one_active ON stock_count_sessions(pharmacy_id) WHERE status IN ('open','submitted')`,
+    `CREATE TABLE IF NOT EXISTS stock_count_lines (
+      session_id    INTEGER NOT NULL REFERENCES stock_count_sessions(id) ON DELETE CASCADE,
+      drug_id       INTEGER NOT NULL REFERENCES drugs(id) ON DELETE CASCADE,
+      system_qty    INTEGER,
+      counted_qty   INTEGER,
+      unit_cost     NUMERIC(12,2),
+      counted_by    INTEGER,
+      counted_at    TIMESTAMPTZ,
+      PRIMARY KEY (session_id, drug_id)
+    )`,
+
     // daily revenue snapshots for fast analytics
     `CREATE TABLE IF NOT EXISTS daily_revenue_snapshots (
       id           SERIAL PRIMARY KEY,

@@ -24,6 +24,8 @@ const PERMISSIONS = {
   // ── Inventory ────────────────────────────────────────────
   'inventory:read':           ['owner', 'manager', 'pharmacist', 'inventory_manager', 'cashier', 'dispensor', 'staff'],
   'inventory:write':          ['owner', 'manager', 'pharmacist', 'inventory_manager'],
+  'stockcount:count':         ['owner', 'manager', 'pharmacist', 'inventory_manager', 'cashier', 'dispensor', 'staff'],
+  'stockcount:manage':        ['owner', 'manager', 'pharmacist', 'inventory_manager'],
   'settings:write':           ['owner', 'manager'],
   'bar-pin:write':            ['owner', 'manager'],
   'inventory:delete':         ['owner', 'manager', 'pharmacist', 'inventory_manager'],

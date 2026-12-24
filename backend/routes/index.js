@@ -26,6 +26,7 @@ module.exports = function registerRoutes(app) {
   require('./org')(app, deps);          // branches + transfers + staff
   require('./operations')(app, deps);   // credit + shifts + dispatch
   require('./reports')(app, deps);      // dashboard + analytics + NDA + tax
+  require('./stock-counts')(app, deps); // staff count, manager accepts
   require('./suppliers')(app, deps);    // suppliers + notifications
   require('./procurement')(app, deps);  // purchase orders, GRN, AP ledger, price levels, returns
   require('./admin')(app, deps);        // super-admin + subscription
