@@ -4,6 +4,7 @@
 // and that difference is applied to current stock, so later sales are not undone.
 const err = require('./_err');
 const { hasPermission } = require('../middleware/permissions');
+const { generateCountReport } = require('../stockcount/reportPdf');
 
 module.exports = function registerStockCountRoutes(app, { query, pool, auth, can, audit }) {
   const canManage = req => hasPermission(req.user.role, 'stockcount:manage');
@@ -28,6 +29,38 @@ module.exports = function registerStockCountRoutes(app, { query, pool, auth, can
     `SELECT * FROM stock_count_sessions WHERE id=$1 AND pharmacy_id=$2 FOR UPDATE`,
     [parseInt(req.params.id) || 0, req.user.pharmacyId]
   )).rows[0];
+
+  async function loadLines(s, reveal, pharmacyId) {
+    const rows = (await query(
+      `SELECT l.drug_id, d.name, d.unit_label, d.pack_size, l.counted_qty, l.system_qty, l.unit_cost, u.name AS counted_by_name
+         FROM stock_count_lines l JOIN drugs d ON d.id=l.drug_id
+         LEFT JOIN users u ON u.id=l.counted_by
+        WHERE l.session_id=$1 ORDER BY d.name`, [s.id])).rows;
+    const ids = rows.map(r => r.drug_id);
+    // Batches the system says are on the shelf, plus whatever has been counted.
+    const stocked = (await query(
+      `SELECT id AS batch_id, drug_id, batch_number, to_char(expiry_date,'YYYY-MM-DD') AS expiry_date
+         FROM drug_batches WHERE pharmacy_id=$1 AND drug_id = ANY($2::int[]) AND quantity > 0
+        ORDER BY expiry_date, id`, [pharmacyId, ids])).rows;
+    const counted = (await query(
+      `SELECT drug_id, batch_id, batch_number, to_char(expiry_date,'YYYY-MM-DD') AS expiry_date, system_qty, counted_qty
+         FROM stock_count_batch_lines WHERE session_id=$1 ORDER BY expiry_date, id`, [s.id])).rows;
+    const batchesFor = drugId => {
+      const done = counted.filter(b => b.drug_id === drugId);
+      const todo = s.status === 'open'
+        ? stocked.filter(b => b.drug_id === drugId && !done.some(x => x.batch_id === b.batch_id))
+        : [];
+      return [...done, ...todo].map(({ system_qty, drug_id, ...b }) =>
+        reveal && system_qty !== undefined ? { ...b, system_qty } : b);
+    };
+    const lines = rows.map(({ system_qty, unit_cost, ...row }) => {
+      const l = { ...row, batches: batchesFor(row.drug_id) };
+      if (!reveal || l.counted_qty === null) return l;
+      const diff = l.counted_qty - system_qty;
+      return { ...l, system_qty, diff, value_diff: diff * (parseFloat(unit_cost) || 0) };
+    });
+    return lines;
+  }
 
   const wrongState = [409, 'CONFLICT_COUNT_STATE', 'This count has already moved on. Refresh and try again.'];
 
@@ -70,37 +103,32 @@ module.exports = function registerStockCountRoutes(app, { query, pool, auth, can
         [parseInt(req.params.id) || 0, req.user.pharmacyId])).rows[0];
       if (!s) return err(res, 404, 'NOT_FOUND', 'Count not found');
       // Blind count: nobody sees system quantities while counting, and only managers afterwards.
-      const reveal = canManage(req) && s.status !== 'open';
-      const rows = (await query(
-        `SELECT l.drug_id, d.name, d.unit_label, d.pack_size, l.counted_qty, l.system_qty, l.unit_cost, u.name AS counted_by_name
-           FROM stock_count_lines l JOIN drugs d ON d.id=l.drug_id
-           LEFT JOIN users u ON u.id=l.counted_by
-          WHERE l.session_id=$1 ORDER BY d.name`, [s.id])).rows;
-      const ids = rows.map(r => r.drug_id);
-      // Batches the system says are on the shelf, plus whatever has been counted.
-      const stocked = (await query(
-        `SELECT id AS batch_id, drug_id, batch_number, to_char(expiry_date,'YYYY-MM-DD') AS expiry_date
-           FROM drug_batches WHERE pharmacy_id=$1 AND drug_id = ANY($2::int[]) AND quantity > 0
-          ORDER BY expiry_date, id`, [req.user.pharmacyId, ids])).rows;
-      const counted = (await query(
-        `SELECT drug_id, batch_id, batch_number, to_char(expiry_date,'YYYY-MM-DD') AS expiry_date, system_qty, counted_qty
-           FROM stock_count_batch_lines WHERE session_id=$1 ORDER BY expiry_date, id`, [s.id])).rows;
-      const batchesFor = drugId => {
-        const done = counted.filter(b => b.drug_id === drugId);
-        const todo = s.status === 'open'
-          ? stocked.filter(b => b.drug_id === drugId && !done.some(x => x.batch_id === b.batch_id))
-          : [];
-        return [...done, ...todo].map(({ system_qty, drug_id, ...b }) =>
-          reveal && system_qty !== undefined ? { ...b, system_qty } : b);
-      };
-      const lines = rows.map(({ system_qty, unit_cost, ...row }) => {
-        const l = { ...row, batches: batchesFor(row.drug_id) };
-        if (!reveal || l.counted_qty === null) return l;
-        const diff = l.counted_qty - system_qty;
-        return { ...l, system_qty, diff, value_diff: diff * (parseFloat(unit_cost) || 0) };
-      });
+      const lines = await loadLines(s, canManage(req) && s.status !== 'open', req.user.pharmacyId);
       res.json({ count: s, lines, can_manage: canManage(req) });
     } catch (e) { return err(res, 500, 'SERVER_ERROR', e.message); }
+  });
+
+  app.get('/api/stock-counts/:id/report.pdf', auth, can('stockcount:manage'), async (req, res) => {
+    try {
+      const s = (await query(
+        `SELECT s.*, p.name AS pharmacy_name, c.name AS created_by_name, b.name AS submitted_by_name, a.name AS accepted_by_name
+           FROM stock_count_sessions s
+           JOIN pharmacies p ON p.id=s.pharmacy_id
+           LEFT JOIN users c ON c.id=s.created_by
+           LEFT JOIN users b ON b.id=s.submitted_by
+           LEFT JOIN users a ON a.id=s.accepted_by
+          WHERE s.id=$1 AND s.pharmacy_id=$2`, [parseInt(req.params.id) || 0, req.user.pharmacyId])).rows[0];
+      if (!s) return err(res, 404, 'NOT_FOUND', 'Count not found');
+      if (!['submitted', 'accepted'].includes(s.status)) return err(res, ...wrongState);
+      const doc = generateCountReport(s, await loadLines(s, true, req.user.pharmacyId));
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="stock-count-${s.id}.pdf"`);
+      doc.pipe(res);
+      doc.end();
+    } catch (e) {
+      if (!res.headersSent) return err(res, 500, 'SERVER_ERROR', e.message);
+      res.end();
+    }
   });
 
   const isQty = n => Number.isInteger(n) && n >= 0;
