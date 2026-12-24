@@ -116,8 +116,8 @@ module.exports = function registerInventoryRoutes(app, { query, pool, auth, can,
       );
       const adjRes = await client.query(
         `INSERT INTO stock_adjustments
-           (pharmacy_id, drug_id, user_id, type, quantity_before, quantity_after, variance, reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           (pharmacy_id, drug_id, user_id, type, quantity_before, quantity_after, variance, quantity_change, reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
          RETURNING *`,
         [pharmacyId, drug_id, userId, type, quantity_before, quantity_after, variance, reason]
       );

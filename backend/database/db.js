@@ -451,6 +451,10 @@ async function runMigrations() {
     )`,
     `CREATE INDEX IF NOT EXISTS idx_adj_pharmacy ON stock_adjustments(pharmacy_id, created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS idx_adj_drug     ON stock_adjustments(drug_id)`,
+    // Older databases have this table with quantity_change and without type/variance
+    `ALTER TABLE stock_adjustments ADD COLUMN IF NOT EXISTS type            VARCHAR(50)`,
+    `ALTER TABLE stock_adjustments ADD COLUMN IF NOT EXISTS variance        INTEGER`,
+    `ALTER TABLE stock_adjustments ADD COLUMN IF NOT EXISTS quantity_change INTEGER`,
 
     // daily revenue snapshots for fast analytics
     `CREATE TABLE IF NOT EXISTS daily_revenue_snapshots (
