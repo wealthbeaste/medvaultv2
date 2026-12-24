@@ -82,14 +82,15 @@
       body += l.batches.map(b => batchHead(b) + `<div style="font-size:13px">${b.system_qty !== undefined ? `System ${b.system_qty} · ` : ''}Counted ${b.counted_qty}
         ${b.system_qty !== undefined && b.counted_qty !== b.system_qty ? `<strong style="color:${colour(b.counted_qty - b.system_qty)}">${signed(b.counted_qty - b.system_qty)}</strong>` : ''}</div>`).join('');
     }
-    return `<div class="card sc-line" data-name="${esc(l.name.toLowerCase())}" style="margin-bottom:10px;padding:14px">
+    const sign = l.diff === undefined ? '' : l.diff < 0 ? 'short' : l.diff > 0 ? 'over' : 'same';
+    return `<div class="card sc-line" data-sign="${sign}" data-name="${esc(l.name.toLowerCase())}" style="margin-bottom:10px;padding:14px">
       <strong>${esc(l.name)}</strong>${!editable && l.counted_by_name ? `<span style="font-size:12px;color:var(--muted)"> · ${esc(l.counted_by_name)}</span>` : ''}${body}</div>`;
   }
 
   async function open(id) {
     try {
       const { count, lines, can_manage } = await call('/' + id);
-      current = count; unsaved.clear();
+      current = count; unsaved.clear(); search = ''; only = '';
       items = new Map(lines.map(l => [l.drug_id, l]));
       const editable = count.status === 'open';
       const review = lines.filter(l => l.diff !== undefined);
@@ -103,6 +104,9 @@
         <h3>#${count.id} ${esc(count.title)} · ${STATUS[count.status]}</h3>
         <p style="color:var(--muted);margin:6px 0">${lines.filter(l => l.counted_qty !== null).length} of ${lines.length} items counted${editable ? '. Numbers save as you go.' : ''}</p>
         ${review.length ? `<p style="margin-bottom:8px"><span style="color:var(--danger)">Shortage ${money(sum(l => l.diff < 0))}</span> · <span style="color:var(--warn)">Surplus ${money(sum(l => l.diff > 0))}</span></p>` : ''}
+        ${review.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          ${btn('All', "scShow('')")}${btn(`Shortages (${review.filter(l => l.diff < 0).length})`, "scShow('short')")}${btn(`Surplus (${review.filter(l => l.diff > 0).length})`, "scShow('over')")}
+          ${btn('⬇ PDF report', 'scReport()', true)}</div>` : ''}
         <input class="chat-input" placeholder="Search item…" oninput="scFilter(this.value)" style="min-height:auto;padding:10px;border-radius:8px;width:100%;margin-bottom:10px">
         ${lines.map(l => lineCard(l, editable)).join('')}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 80px">${actions}</div>`;
@@ -176,7 +180,23 @@
     if (single && !document.querySelector(`#scN${drugId} .sc-new`)) single.closest('div').style.display = 'flex';
     scChange(drugId);
   };
-  window.scFilter = q => document.querySelectorAll('.sc-line').forEach(el => { el.style.display = el.dataset.name.includes(q.toLowerCase()) ? '' : 'none'; });
+  let search = '', only = '';
+  const applyFilters = () => document.querySelectorAll('.sc-line').forEach(el => {
+    el.style.display = el.dataset.name.includes(search) && (!only || el.dataset.sign === only) ? '' : 'none';
+  });
+  window.scFilter = q => { search = q.toLowerCase(); applyFilters(); };
+  window.scShow = sign => { only = sign; applyFilters(); };
+  window.scReport = async () => {
+    try {
+      const res = await fetch(API() + '/api/stock-counts/' + current.id + '/report.pdf', { headers: H() });
+      if (!res.ok || !(res.headers.get('content-type') || '').includes('pdf'))
+        throw new Error((await res.json().catch(() => ({}))).error || 'Could not get the report');
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement('a'), { href: url, download: `stock-count-${current.id}.pdf` });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) { warn(e); }
+  };
   window.scCreate = async () => {
     try { const r = await call('', 'POST', { category: document.getElementById('scCategory').value }); await open(r.id); }
     catch (e) { warn(e); }
