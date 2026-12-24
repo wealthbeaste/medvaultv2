@@ -1,7 +1,7 @@
 'use strict';
 const err = require('./_err');
 
-module.exports = function registerReportsRoutes(app, { query, auth, can }) {
+module.exports = function registerReportsRoutes(app, { query, pool, auth, can, audit }) {
 
   // GET /api/dashboard
   app.get('/api/dashboard', auth, can('dashboard:view'), async (req, res) => {
@@ -71,26 +71,47 @@ module.exports = function registerReportsRoutes(app, { query, auth, can }) {
   });
 
   // POST /api/variance/stockcount
-  app.post('/api/variance/stockcount', auth, async (req, res) => {
-    const { pharmacyId } = req.user;
+  // variance = counted - system: negative is a shortage, positive is a surplus.
+  app.post('/api/variance/stockcount', auth, can('inventory:write'), async (req, res) => {
+    const { pharmacyId, userId } = req.user;
     const { counts } = req.body;
-    if (!counts?.length) return err(res, 400, 'VALIDATION_REQUIRED', 'counts array is required', 'counts');
+    if (!Array.isArray(counts) || !counts.length) return err(res, 400, 'VALIDATION_REQUIRED', 'counts array is required', 'counts');
+    if (counts.some(c => !Number.isInteger(c.counted_qty) || c.counted_qty < 0))
+      return err(res, 400, 'VALIDATION_INVALID', 'Each counted_qty must be a whole number, 0 or more', 'counts');
+
+    const client = await pool.connect();
+    const variances = [];
     try {
-      const variances = [];
+      await client.query('BEGIN');
       for (const c of counts) {
-        const drug = await query(`SELECT id,name,quantity FROM drugs WHERE id=$1 AND pharmacy_id=$2`, [c.drug_id, pharmacyId]);
+        const drug = await client.query(`SELECT id,name,quantity FROM drugs WHERE id=$1 AND pharmacy_id=$2 FOR UPDATE`, [c.drug_id, pharmacyId]);
         if (!drug.rows.length) continue;
         const d    = drug.rows[0];
-        const diff = d.quantity - parseInt(c.counted_qty);
-        if (Math.abs(diff) > 0) {
-          variances.push({ drug_id: d.id, drug_name: d.name, system_qty: d.quantity, counted_qty: parseInt(c.counted_qty), variance: diff, flag: diff > 0 ? 'shortage' : 'surplus' });
-          await query(`UPDATE drugs SET quantity=$1,updated_at=NOW() WHERE id=$2`, [parseInt(c.counted_qty), d.id]);
-        }
+        const diff = c.counted_qty - d.quantity;
+        if (diff === 0) continue;
+        await client.query(`UPDATE drugs SET quantity=$1,updated_at=NOW() WHERE id=$2`, [c.counted_qty, d.id]);
+        const adj = await client.query(
+          `INSERT INTO stock_adjustments (pharmacy_id,drug_id,user_id,type,quantity_before,quantity_after,variance,reason)
+           VALUES ($1,$2,$3,'stock_count',$4,$5,$6,'Stock count') RETURNING id`,
+          [pharmacyId, d.id, userId, d.quantity, c.counted_qty, diff]
+        );
+        await client.query(
+          `INSERT INTO stock_movements
+             (pharmacy_id,drug_id,movement_type,reference_type,reference_id,quantity_in,quantity_out,balance_after,user_id,reason)
+           VALUES ($1,$2,'STOCK_COUNT','stock_adjustment',$3,$4,$5,$6,$7,'Stock count')`,
+          [pharmacyId, d.id, adj.rows[0].id, Math.max(diff, 0), Math.max(-diff, 0), c.counted_qty, userId]
+        );
+        variances.push({ drug_id: d.id, drug_name: d.name, system_qty: d.quantity, counted_qty: c.counted_qty, variance: diff, flag: diff < 0 ? 'shortage' : 'surplus' });
       }
-      res.json({ message: `Count complete. ${variances.length} variances found.`, variances });
+      await client.query('COMMIT');
     } catch (e) {
+      await client.query('ROLLBACK');
       return err(res, 500, 'SERVER_ERROR', e.message);
+    } finally {
+      client.release();
     }
+    if (variances.length) await audit(query, { req, action: 'stock.count', entity: 'pharmacy', entityId: pharmacyId, payload: { variances } });
+    res.json({ message: `Count complete. ${variances.length} variances found.`, variances });
   });
 
   // GET /api/nda/report
