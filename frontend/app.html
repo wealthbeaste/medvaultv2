@@ -1363,6 +1363,7 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
     <div class="nav-item" id="navCashier" onclick="go('cashier',this)"><span class="nav-icon">🧮</span>Cashier Session</div>
     <div class="nav-item" id="navInvoices" onclick="go('invoices',this)"><span class="nav-icon">📄</span>Invoices</div>
     <div class="nav-item" id="navPurchaseOrders" onclick="go('purchase-orders',this)"><span class="nav-icon">🛍️</span>Purchase Orders</div>
+    <div class="nav-item" id="navStockCount" onclick="go('stock-count',this)"><span class="nav-icon">📝</span>Count &amp; Approve</div>
     <div class="nav-item" id="navWarehouse" onclick="go('warehouse',this)"><span class="nav-icon">🏭</span>Warehouse Count</div>
     <div class="nav-item" id="navLoyalty" onclick="go('loyalty',this)"><span class="nav-icon">⭐</span>Loyalty Programme</div>
     <div class="nav-item" id="navMargins" onclick="go('margins',this)"><span class="nav-icon">📈</span>Margin Report</div>
@@ -3253,6 +3254,8 @@ Or open: https://app.medvault.ug</div>
   <!-- ═══════════════════════════════════════════════════════
        WAREHOUSE — Cycle Count of Stock
   ════════════════════════════════════════════════════════════ -->
+  <div class="page" id="page-stock-count"><div id="scRoot"></div></div>
+
   <div class="page" id="page-warehouse">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
       <div>
@@ -4569,6 +4572,7 @@ function canSee(page) {
     'addons':          ['owner','manager'],
     'purchasing':      ['owner','manager'],
     warehouse:         ['owner','manager','pharmacist'],
+    'stock-count':     ['owner','manager','pharmacist','inventory_manager','cashier','dispensor','staff'],
     'grn':             ['owner','manager','pharmacist'],
     'ap-ledger':       ['owner','manager'],
     'price-levels':    ['owner','manager'],
@@ -4600,7 +4604,7 @@ function canSee(page) {
     return plan === 'enterprise' || role === 'super_admin';
   }
   // NGO/Screening-only plan: hide pharmacy operations, keep clinical/reporting tools
-  const ngoHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
+  const ngoHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
   if (plan === 'ngo_screening' && ngoHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4608,7 +4612,7 @@ function canSee(page) {
   // module + shared tools (dashboard, staff, offline-settings) visible.
   // Mirrors the ngoHidden carve-out above but keyed off business_type
   // (set per-org, independent of plan/billing) rather than plan.
-  const barOnlyHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
+  const barOnlyHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
   if (getBusinessType() === 'bar' && barOnlyHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4658,6 +4662,7 @@ function applyRoleUI() {
     invoices:'navInvoices',
     'purchase-orders':'navPurchaseOrders',
     warehouse:'navWarehouse',
+    'stock-count':'navStockCount',
     'grn':'navGRN',
   'loyalty':'navLoyalty',
   'margins':'navMargins',
@@ -5260,6 +5265,7 @@ function refreshNotifs() {
 // NAVIGATION
 // ═══════════════════════════════════════════════════════════
 const pageMeta = {
+  'stock-count': {t:'📝 Count & Approve', s:'Staff count, manager accepts'},
   dashboard:         {t:'Good morning 👋',           s:new Date().toLocaleDateString('en-UG',{weekday:'long',day:'numeric',month:'long'})},
   inventory:         {t:'📦 Inventory',              s:'Drug stock — works offline ✅'},
   sales:             {t:'🧾 Sales & Receipts',       s:'Record sales — saves offline if no internet ✅'},
@@ -7753,6 +7759,7 @@ go = function(page, el) {
   if (page === 'addons')          initAddonsPage();
   if (page === 'purchasing')      initPurchasingPage();
   if (page === 'warehouse')       loadWarehousePage();
+  if (page === 'stock-count')     loadStockCountPage();
 };
 
 // ════════════════════════════════════════════════════════════
@@ -14675,5 +14682,6 @@ async function submitNewPrescription() {
   }
 }
 </script>
+<script src="/js/stock-count.js?v=1"></script>
 </body>
 </html>
