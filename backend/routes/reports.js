@@ -91,8 +91,8 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
         if (diff === 0) continue;
         await client.query(`UPDATE drugs SET quantity=$1,updated_at=NOW() WHERE id=$2`, [c.counted_qty, d.id]);
         const adj = await client.query(
-          `INSERT INTO stock_adjustments (pharmacy_id,drug_id,user_id,type,quantity_before,quantity_after,variance,reason)
-           VALUES ($1,$2,$3,'stock_count',$4,$5,$6,'Stock count') RETURNING id`,
+          `INSERT INTO stock_adjustments (pharmacy_id,drug_id,user_id,type,quantity_before,quantity_after,variance,quantity_change,reason)
+           VALUES ($1,$2,$3,'stock_count',$4,$5,$6,$6,'Stock count') RETURNING id`,
           [pharmacyId, d.id, userId, d.quantity, c.counted_qty, diff]
         );
         await client.query(
