@@ -8879,6 +8879,7 @@ async function confirmCycleCount() {
       body:    JSON.stringify({ counts }),
     });
     const data = await res.json();
+    if (!res.ok) { showToast('⚠️ ' + (data.message || data.error || 'Stock count failed'), 'warn'); return; }
     showToast(data.message || '✅ Stock count confirmed!');
 
     // Show summary
