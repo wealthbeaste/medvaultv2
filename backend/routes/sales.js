@@ -456,6 +456,46 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
     }
   });
 
+  // GET /api/sales/:id/details: who sold, who took payment, and which
+  // batches left the shelf. Cashier and batch lookups are best-effort, so a
+  // difference in an older table can't break the rest of the receipt.
+  app.get('/api/sales/:id/details', auth, async (req, res) => {
+    const { pharmacyId } = req.user;
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1 || id > 2147483647) return err(res, 404, 'NOT_FOUND', 'Sale not found');
+    const optional = async (sql, params) => {
+      try { return (await query(sql, params)).rows; }
+      catch (e) { console.warn('sale details:', e.message); return null; }
+    };
+    try {
+      const s = (await query(
+        `SELECT s.*, u.name AS user_name FROM sales s LEFT JOIN users u ON u.id = s.user_id
+          WHERE s.id = $1 AND s.pharmacy_id = $2`, [id, pharmacyId])).rows[0];
+      if (!s) return err(res, 404, 'NOT_FOUND', 'Sale not found');
+      const items = (await query(
+        `SELECT id, drug_name, quantity, unit_label, total_price FROM sale_items WHERE sale_id = $1 ORDER BY id`,
+        [id])).rows;
+      const batches = await optional(
+        `SELECT a.sale_item_id, b.batch_number, to_char(b.expiry_date, 'YYYY-MM-DD') AS expiry_date, a.quantity
+           FROM sale_item_batch_allocations a
+           JOIN sale_items i ON i.id = a.sale_item_id
+           JOIN drug_batches b ON b.id = a.batch_id AND b.pharmacy_id = $2
+          WHERE i.sale_id = $1 ORDER BY a.id`, [id, pharmacyId]) || [];
+      const dispatch = (await optional(
+        `SELECT u.name AS dispensor_name FROM pending_sales p JOIN users u ON u.id = p.dispensor_id
+          WHERE p.sale_id = $1 AND p.pharmacy_id = $2`, [id, pharmacyId]) || [])[0];
+      res.json({
+        receipt_number: s.receipt_number,
+        created_at: s.created_at,
+        sold_by: dispatch ? dispatch.dispensor_name : s.user_name,
+        cashier: dispatch ? s.user_name : null,
+        items: items.map(i => ({ ...i, batches: batches.filter(b => b.sale_item_id === i.id) })),
+      });
+    } catch (e) {
+      return err(res, 500, 'SERVER_ERROR', e.message);
+    }
+  });
+
   // GET /api/sales/export — full, unpaginated backup of every sale for this
   // pharmacy, straight from Postgres. Used by the frontend's "Backup now"
   // button and by the nightly scheduler snapshot.
