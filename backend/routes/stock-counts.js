@@ -76,7 +76,25 @@ module.exports = function registerStockCountRoutes(app, { query, pool, auth, can
            FROM stock_count_lines l JOIN drugs d ON d.id=l.drug_id
            LEFT JOIN users u ON u.id=l.counted_by
           WHERE l.session_id=$1 ORDER BY d.name`, [s.id])).rows;
-      const lines = rows.map(({ system_qty, unit_cost, ...l }) => {
+      const ids = rows.map(r => r.drug_id);
+      // Batches the system says are on the shelf, plus whatever has been counted.
+      const stocked = (await query(
+        `SELECT id AS batch_id, drug_id, batch_number, to_char(expiry_date,'YYYY-MM-DD') AS expiry_date
+           FROM drug_batches WHERE pharmacy_id=$1 AND drug_id = ANY($2::int[]) AND quantity > 0
+          ORDER BY expiry_date, id`, [req.user.pharmacyId, ids])).rows;
+      const counted = (await query(
+        `SELECT drug_id, batch_id, batch_number, to_char(expiry_date,'YYYY-MM-DD') AS expiry_date, system_qty, counted_qty
+           FROM stock_count_batch_lines WHERE session_id=$1 ORDER BY expiry_date, id`, [s.id])).rows;
+      const batchesFor = drugId => {
+        const done = counted.filter(b => b.drug_id === drugId);
+        const todo = s.status === 'open'
+          ? stocked.filter(b => b.drug_id === drugId && !done.some(x => x.batch_id === b.batch_id))
+          : [];
+        return [...done, ...todo].map(({ system_qty, drug_id, ...b }) =>
+          reveal && system_qty !== undefined ? { ...b, system_qty } : b);
+      };
+      const lines = rows.map(({ system_qty, unit_cost, ...row }) => {
+        const l = { ...row, batches: batchesFor(row.drug_id) };
         if (!reveal || l.counted_qty === null) return l;
         const diff = l.counted_qty - system_qty;
         return { ...l, system_qty, diff, value_diff: diff * (parseFloat(unit_cost) || 0) };
@@ -85,15 +103,84 @@ module.exports = function registerStockCountRoutes(app, { query, pool, auth, can
     } catch (e) { return err(res, 500, 'SERVER_ERROR', e.message); }
   });
 
+  const isQty = n => Number.isInteger(n) && n >= 0;
+  const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
+
+  // An item with batches: every stocked batch must be counted, and the item total is their sum.
+  async function saveBatches(client, req, session, line) {
+    const { drug_id, batches } = line;
+    const { pharmacyId, userId } = req.user;
+    const drug = (await client.query(
+      `SELECT d.quantity, d.cost_price FROM stock_count_lines l JOIN drugs d ON d.id=l.drug_id
+        WHERE l.session_id=$1 AND l.drug_id=$2 AND d.pharmacy_id=$3`, [session.id, drug_id, pharmacyId])).rows[0];
+    if (!drug) return [404, 'NOT_FOUND', 'Item is not part of this count'];
+    const known = (await client.query(
+      `SELECT id, batch_number, quantity, to_char(expiry_date,'YYYY-MM-DD') AS expiry_date
+         FROM drug_batches WHERE drug_id=$1 AND pharmacy_id=$2`, [drug_id, pharmacyId])).rows;
+
+    const rows = [];
+    for (const b of batches) {
+      if (!isQty(b.counted_qty)) return [400, 'VALIDATION_INVALID', 'Counts must be whole numbers, 0 or more'];
+      const number = String(b.batch_number || '').trim();
+      let found = b.batch_id ? known.find(k => k.id === b.batch_id)
+                             : known.find(k => k.batch_number.toLowerCase() === number.toLowerCase());
+      if (b.batch_id && !found) return [409, 'CONFLICT_BATCHES_CHANGED', 'Batches changed. Reopen the count.'];
+      if (!found && (!number || number.length > 100 || !isDate(b.expiry_date)))
+        return [400, 'VALIDATION_INVALID', 'A new batch needs its number and expiry date'];
+      if (found && !b.batch_id && found.expiry_date && b.expiry_date !== found.expiry_date)
+        return [409, 'CONFLICT_BATCH_EXPIRY', `Batch ${found.batch_number} is recorded with expiry ${found.expiry_date}`];
+      const row = found
+        ? { batch_id: found.id, batch_number: found.batch_number, expiry_date: found.expiry_date, system_qty: found.quantity }
+        : { batch_id: null, batch_number: number, expiry_date: b.expiry_date, system_qty: 0 };
+      if (rows.some(r => r.batch_number.toLowerCase() === row.batch_number.toLowerCase()))
+        return [400, 'VALIDATION_INVALID', `Batch ${row.batch_number} is listed twice`];
+      rows.push({ ...row, counted_qty: b.counted_qty });
+    }
+    if (known.some(k => k.quantity > 0 && !rows.some(r => r.batch_id === k.id)))
+      return [409, 'CONFLICT_BATCHES_CHANGED', 'Batches changed. Reopen the count.'];
+
+    // Unchanged numbers keep their original snapshot.
+    const before = (await client.query(
+      `SELECT batch_number, counted_qty FROM stock_count_batch_lines WHERE session_id=$1 AND drug_id=$2`, [session.id, drug_id])).rows;
+    const key = list => list.map(r => `${r.batch_number.toLowerCase()}=${r.counted_qty}`).sort().join('|');
+    if (before.length && key(before) === key(rows)) return null;
+
+    await client.query(`DELETE FROM stock_count_batch_lines WHERE session_id=$1 AND drug_id=$2`, [session.id, drug_id]);
+    for (const r of rows) {
+      await client.query(
+        `INSERT INTO stock_count_batch_lines (session_id,drug_id,batch_id,batch_number,expiry_date,system_qty,counted_qty)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [session.id, drug_id, r.batch_id, r.batch_number, r.expiry_date, r.system_qty, r.counted_qty]);
+    }
+    await client.query(
+      `UPDATE stock_count_lines SET counted_qty=$3, system_qty=$4, unit_cost=$5, counted_by=$6, counted_at=NOW()
+        WHERE session_id=$1 AND drug_id=$2`,
+      [session.id, drug_id, rows.reduce((t, r) => t + r.counted_qty, 0), drug.quantity, drug.cost_price, userId]);
+    return null;
+  }
+
   app.put('/api/stock-counts/:id/lines', auth, can('stockcount:count'), async (req, res) => {
     const lines = req.body.lines;
-    const valid = l => Number.isInteger(l.drug_id) && (l.counted_qty === null || (Number.isInteger(l.counted_qty) && l.counted_qty >= 0));
+    const valid = l => l && Number.isInteger(l.drug_id) && (Array.isArray(l.batches)
+      ? l.batches.length > 0 && l.batches.every(b => b && typeof b === 'object')
+      : l.counted_qty === null || isQty(l.counted_qty));
     if (!Array.isArray(lines) || !lines.length || !lines.every(valid))
       return err(res, 400, 'VALIDATION_INVALID', 'Counts must be whole numbers, 0 or more');
     const out = await inTransaction(res, async client => {
       const s = await lockSession(client, req);
       if (!s || s.status !== 'open') return { fail: wrongState };
       for (const l of lines) {
+        if (l.batches) {
+          const fail = await saveBatches(client, req, s, l);
+          if (fail) return { fail };
+          continue;
+        }
+        if (l.counted_qty !== null) {
+          const stocked = await client.query(
+            `SELECT 1 FROM drug_batches WHERE drug_id=$1 AND pharmacy_id=$2 AND quantity>0 LIMIT 1`, [l.drug_id, req.user.pharmacyId]);
+          if (stocked.rowCount) return { fail: [409, 'CONFLICT_BATCHES_CHANGED', 'Count this item by batch. Reopen the count.'] };
+        }
+        await client.query(`DELETE FROM stock_count_batch_lines WHERE session_id=$1 AND drug_id=$2`, [s.id, l.drug_id]);
         // An unchanged number keeps its original snapshot.
         await client.query(
           `UPDATE stock_count_lines l SET counted_qty=$3::int,
@@ -162,8 +249,32 @@ module.exports = function registerStockCountRoutes(app, { query, pool, auth, can
         changed++;
         value += diff * (parseFloat(l.unit_cost) || 0);
       }
+      // Batches: apply each counted difference, so sales made since counting are kept.
+      const batchLines = (await client.query(
+        `SELECT drug_id, b.batch_id, b.batch_number, b.expiry_date, b.system_qty, b.counted_qty, l.unit_cost
+           FROM stock_count_batch_lines b JOIN stock_count_lines l USING (session_id, drug_id)
+          WHERE b.session_id=$1 ORDER BY drug_id, b.batch_id`, [s.id])).rows;
+      let batchesChanged = 0;
+      for (const b of batchLines) {
+        const delta = b.counted_qty - b.system_qty;
+        if (!delta) continue;
+        if (b.batch_id) {
+          const r = await client.query(
+            `UPDATE drug_batches SET quantity=GREATEST(0, quantity + $1::int) WHERE id=$2 AND pharmacy_id=$3`,
+            [delta, b.batch_id, pharmacyId]);
+          batchesChanged += r.rowCount;
+        } else {
+          const existing = await client.query(
+            `UPDATE drug_batches SET quantity=quantity + $1::int WHERE drug_id=$2 AND pharmacy_id=$3 AND LOWER(batch_number)=LOWER($4)`,
+            [delta, b.drug_id, pharmacyId, b.batch_number]);
+          if (!existing.rowCount) await client.query(
+            `INSERT INTO drug_batches (drug_id,pharmacy_id,batch_number,expiry_date,quantity,cost_price) VALUES ($1,$2,$3,$4,$5,$6)`,
+            [b.drug_id, pharmacyId, b.batch_number, b.expiry_date, b.counted_qty, b.unit_cost || 0]);
+          batchesChanged++;
+        }
+      }
       await client.query(`UPDATE stock_count_sessions SET status='accepted', accepted_by=$2, closed_at=NOW(), value_change=$3 WHERE id=$1`, [s.id, userId, value]);
-      return { status: 'accepted', changed, value_change: value };
+      return { status: 'accepted', changed, batches_changed: batchesChanged, value_change: value };
     });
     if (out.fail) return err(res, ...out.fail);
     await audit(query, { req, action: 'stock.count.accept', entity: 'stock_count', entityId: req.params.id, payload: { changed: out.changed, value_change: out.value_change } });

@@ -7,7 +7,8 @@
   const colour = n => n < 0 ? 'var(--danger)' : n > 0 ? 'var(--warn)' : 'var(--accent)';
   const STATUS = { open: 'Counting', submitted: 'Waiting for manager', accepted: 'Accepted', cancelled: 'Cancelled' };
   let current = null;
-  const unsaved = new Map(); // drug_id -> counted_qty
+  const unsaved = new Map(); // drug_id -> line to send
+  let items = new Map();    // drug_id -> line from the server
   let chain = Promise.resolve();
 
   async function call(path, method = 'GET', body) {
@@ -40,24 +41,46 @@
     } catch (e) { root().innerHTML = btn('Try again', 'loadStockCountPage()'); warn(e); }
   }
 
-  function lineCard(l, editable) {
+  const expiryText = d => !d || d >= '2099-01-01' ? 'No expiry recorded'
+    : (d < new Date().toISOString().slice(0, 10) ? 'EXPIRED ' : 'Expires ') + d;
+
+  // Packs + loose inputs for one quantity. key is the id suffix.
+  function qtyInputs(l, key, value) {
     const pack = l.pack_size > 1 ? l.pack_size : 1;
     const unit = esc(l.unit_label || 'unit');
-    const has = l.counted_qty !== null;
-    const input = (id, value, label) => `<label style="flex:1;font-size:12px;color:var(--muted)">${label}
-      <input id="${id}" type="number" inputmode="numeric" min="0" step="1" value="${value}" onchange="scChange(${l.drug_id},${pack})"
+    const has = value !== null && value !== undefined;
+    const input = (id, v, label) => `<label style="flex:1;font-size:12px;color:var(--muted)">${label}
+      <input id="${id}" type="number" inputmode="numeric" min="0" step="1" value="${v}" onchange="scChange(${l.drug_id})"
         class="chat-input" style="min-height:auto;width:100%;padding:10px;border-radius:8px;font-size:16px;margin-top:4px"></label>`;
-    let body;
+    return `<div style="display:flex;gap:10px;margin-top:6px">` + (pack > 1
+      ? input('scP' + key, has ? Math.floor(value / pack) : '', `Packs (of ${pack})`) + input('scU' + key, has ? value % pack : '', `Loose ${unit}s`)
+      : input('scU' + key, has ? value : '', `Count (${unit}s)`)) + `</div>`;
+  }
+
+  const batchHead = b => `<div style="margin-top:10px;font-size:13px">Batch <strong>${esc(b.batch_number)}</strong>
+    <span style="color:${expiryText(b.expiry_date).startsWith('EXPIRED') ? 'var(--danger)' : 'var(--muted)'}">· ${expiryText(b.expiry_date)}</span></div>`;
+
+  const batchInput = (l, b, i) => `<div class="sc-batch" data-i="${i}">${batchHead(b)}${qtyInputs(l, l.drug_id + '_' + i, b.counted_qty)}</div>`;
+
+  function lineCard(l, editable) {
+    const has = l.counted_qty !== null;
+    let body = '';
     if (editable) {
-      body = `<div style="display:flex;gap:10px;margin-top:8px">` + (pack > 1
-        ? input('scP' + l.drug_id, has ? Math.floor(l.counted_qty / pack) : '', `Packs (of ${pack})`) + input('scU' + l.drug_id, has ? l.counted_qty % pack : '', `Loose ${unit}s`)
-        : input('scU' + l.drug_id, has ? l.counted_qty : '', `Count (${unit}s)`)) + `</div><div id="scS${l.drug_id}" style="font-size:12px;margin-top:4px"></div>`;
-    } else if (l.diff !== undefined) {
-      body = `<div style="display:flex;justify-content:space-between;margin-top:8px;flex-wrap:wrap;gap:6px">
-        <span>System ${l.system_qty}</span><span>Counted ${l.counted_qty}</span>
-        <strong style="color:${colour(l.diff)}">${signed(l.diff)}</strong><span style="color:${colour(l.diff)}">${money(l.value_diff)}</span></div>`;
+      body = (l.batches.length
+          ? `<div style="font-size:12px;color:var(--muted);margin-top:4px">Fill every batch. Enter 0 if none.</div>` + l.batches.map((b, i) => batchInput(l, b, i)).join('')
+          : qtyInputs(l, l.drug_id, l.counted_qty))
+        + `<div id="scN${l.drug_id}"></div><div id="scS${l.drug_id}" style="font-size:12px;margin-top:4px"></div>
+           <button class="btn btn-ghost" style="margin-top:8px;font-size:12px" onclick="scAddBatch(${l.drug_id})">+ Batch not listed</button>`;
     } else {
-      body = `<div style="margin-top:6px">${has ? 'Counted ' + l.counted_qty : 'Not counted'}</div>`;
+      if (l.diff !== undefined) {
+        body = `<div style="display:flex;justify-content:space-between;margin-top:8px;flex-wrap:wrap;gap:6px">
+          <span>System ${l.system_qty}</span><span>Counted ${l.counted_qty}</span>
+          <strong style="color:${colour(l.diff)}">${signed(l.diff)}</strong><span style="color:${colour(l.diff)}">${money(l.value_diff)}</span></div>`;
+      } else {
+        body = `<div style="margin-top:6px">${has ? 'Counted ' + l.counted_qty : 'Not counted'}</div>`;
+      }
+      body += l.batches.map(b => batchHead(b) + `<div style="font-size:13px">${b.system_qty !== undefined ? `System ${b.system_qty} · ` : ''}Counted ${b.counted_qty}
+        ${b.system_qty !== undefined && b.counted_qty !== b.system_qty ? `<strong style="color:${colour(b.counted_qty - b.system_qty)}">${signed(b.counted_qty - b.system_qty)}</strong>` : ''}</div>`).join('');
     }
     return `<div class="card sc-line" data-name="${esc(l.name.toLowerCase())}" style="margin-bottom:10px;padding:14px">
       <strong>${esc(l.name)}</strong>${!editable && l.counted_by_name ? `<span style="font-size:12px;color:var(--muted)"> · ${esc(l.counted_by_name)}</span>` : ''}${body}</div>`;
@@ -67,6 +90,7 @@
     try {
       const { count, lines, can_manage } = await call('/' + id);
       current = count; unsaved.clear();
+      items = new Map(lines.map(l => [l.drug_id, l]));
       const editable = count.status === 'open';
       const review = lines.filter(l => l.diff !== undefined);
       if (review.length) lines.sort((a, b) => (a.value_diff ?? Infinity) - (b.value_diff ?? Infinity));
@@ -90,21 +114,67 @@
   // Saves run one at a time, so an older number can't overwrite a newer one.
   function flush() {
     chain = chain.catch(() => {}).then(async () => {
-      for (const [drug_id, counted_qty] of [...unsaved]) {
-        await call('/' + current.id + '/lines', 'PUT', { lines: [{ drug_id, counted_qty }] });
-        if (unsaved.get(drug_id) === counted_qty) { unsaved.delete(drug_id); note(drug_id, 'Saved ✓', 'var(--accent)'); }
+      for (const [drugId, line] of [...unsaved]) {
+        await call('/' + current.id + '/lines', 'PUT', { lines: [line] });
+        if (unsaved.get(drugId) === line) { unsaved.delete(drugId); note(drugId, 'Saved ✓', 'var(--accent)'); }
       }
     });
     return chain;
   }
 
-  window.scChange = (drugId, pack) => {
-    const p = document.getElementById('scP' + drugId), u = document.getElementById('scU' + drugId);
-    const empty = u.value === '' && (!p || p.value === '');
-    const qty = empty ? null : Number(u.value || 0) + (p ? Number(p.value || 0) * pack : 0);
-    if (qty !== null && (!Number.isInteger(qty) || qty < 0)) return note(drugId, 'Use whole numbers, 0 or more', 'var(--danger)');
-    unsaved.set(drugId, qty); note(drugId, 'Saving…', 'var(--muted)');
-    flush().catch(() => unsaved.forEach((_, id) => note(id, 'Not saved. Check your network.', 'var(--danger)')));
+  // null = nothing typed yet, NaN = not a whole number
+  function readQty(l, key) {
+    const p = document.getElementById('scP' + key), u = document.getElementById('scU' + key);
+    if (u.value === '' && (!p || p.value === '')) return null;
+    const qty = Number(u.value || 0) + (p ? Number(p.value || 0) * l.pack_size : 0);
+    return Number.isInteger(qty) && qty >= 0 ? qty : NaN;
+  }
+
+  window.scChange = drugId => {
+    const l = items.get(drugId);
+    const hold = (text, c) => { unsaved.delete(drugId); note(drugId, text, c); };
+    let line;
+    const added = [...document.querySelectorAll(`#scN${drugId} .sc-new`)];
+    if (l.batches.length || added.length) {
+      const batches = l.batches.map((b, i) => ({ batch_id: b.batch_id || undefined, batch_number: b.batch_number, expiry_date: b.expiry_date, counted_qty: readQty(l, drugId + '_' + i) }));
+      // A plain total typed before adding a batch cannot be split, so it is ignored.
+      for (const el of added) batches.push({
+        batch_number: el.querySelector('.sc-num').value.trim(), expiry_date: el.querySelector('.sc-exp').value,
+        counted_qty: readQty(l, el.dataset.key) });
+      if (batches.some(b => Number.isNaN(b.counted_qty))) return hold('Use whole numbers, 0 or more', 'var(--danger)');
+      const missing = batches.some(b => b.counted_qty === null || !b.batch_number || (!b.batch_id && !b.expiry_date));
+      if (missing) return hold('Not saved yet: fill every batch', 'var(--warn)');
+      line = { drug_id: drugId, batches };
+    } else {
+      const qty = readQty(l, drugId);
+      if (Number.isNaN(qty)) return hold('Use whole numbers, 0 or more', 'var(--danger)');
+      line = { drug_id: drugId, counted_qty: qty };
+    }
+    unsaved.set(drugId, line); note(drugId, 'Saving…', 'var(--muted)');
+    flush().catch(e => unsaved.forEach((_, id) => note(id, 'Not saved. ' + e.message, 'var(--danger)')));
+  };
+
+  let added = 0;
+  window.scAddBatch = drugId => {
+    const l = items.get(drugId), key = drugId + '_new' + (++added);
+    // Once there is a batch, the single total box no longer applies.
+    if (!l.batches.length) {
+      const single = document.getElementById('scU' + drugId);
+      if (single) single.closest('div').style.display = 'none';
+    }
+    const field = 'class="chat-input" onchange="scChange(' + drugId + ')" style="min-height:auto;width:100%;padding:10px;border-radius:8px;margin-top:4px"';
+    document.getElementById('scN' + drugId).insertAdjacentHTML('beforeend', `<div class="sc-new" data-key="${key}" style="margin-top:12px">
+      <label style="font-size:12px;color:var(--muted)">Batch number on the pack<input class="sc-num chat-input" maxlength="100" ${field.replace('class="chat-input" ', '')}></label>
+      <label style="font-size:12px;color:var(--muted)">Expiry date<input type="date" class="sc-exp chat-input" ${field.replace('class="chat-input" ', '')}></label>
+      ${qtyInputs(l, key, null)}
+      <button class="btn btn-ghost" style="margin-top:6px;font-size:12px" onclick="scRemoveBatch(this,${drugId})">Remove this batch</button></div>`);
+    scChange(drugId); // marks the item unsaved until the new batch is filled
+  };
+  window.scRemoveBatch = (button, drugId) => {
+    button.closest('.sc-new').remove();
+    const single = document.getElementById('scU' + drugId);
+    if (single && !document.querySelector(`#scN${drugId} .sc-new`)) single.closest('div').style.display = 'flex';
+    scChange(drugId);
   };
   window.scFilter = q => document.querySelectorAll('.sc-line').forEach(el => { el.style.display = el.dataset.name.includes(q.toLowerCase()) ? '' : 'none'; });
   window.scCreate = async () => {
@@ -116,6 +186,9 @@
     const ask = { submit: 'Submit this count to the manager?', accept: 'Accept and update stock?', recount: 'Send back for recounting?', cancel: 'Cancel this count? Stock will not change.' };
     try {
       await flush();
+      if (action === 'submit' && [...document.querySelectorAll('[id^=scS]')].some(el => /Not saved|whole numbers/.test(el.textContent))) {
+        showToast('⚠️ Some items are not saved. Finish or clear them first.', 'warn'); return;
+      }
       if (!confirm(ask[action])) return;
       await call('/' + current.id + '/' + action, 'POST', {});
       showToast('✅ Done'); await list();

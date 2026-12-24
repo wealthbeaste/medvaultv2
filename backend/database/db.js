@@ -482,6 +482,19 @@ async function runMigrations() {
       PRIMARY KEY (session_id, drug_id)
     )`,
 
+    // per-batch detail of a stock count; batch_id is NULL for a batch found on the shelf
+    `CREATE TABLE IF NOT EXISTS stock_count_batch_lines (
+      id            SERIAL PRIMARY KEY,
+      session_id    INTEGER NOT NULL REFERENCES stock_count_sessions(id) ON DELETE CASCADE,
+      drug_id       INTEGER NOT NULL REFERENCES drugs(id) ON DELETE CASCADE,
+      batch_id      INTEGER,
+      batch_number  VARCHAR(100) NOT NULL,
+      expiry_date   DATE,
+      system_qty    INTEGER NOT NULL,
+      counted_qty   INTEGER NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_count_batch_lines ON stock_count_batch_lines(session_id, drug_id)`,
+
     // daily revenue snapshots for fast analytics
     `CREATE TABLE IF NOT EXISTS daily_revenue_snapshots (
       id           SERIAL PRIMARY KEY,
