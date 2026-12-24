@@ -6042,8 +6042,9 @@ function renderSalesPage(sales, total, totalPages) {
   document.getElementById('sHistory').innerHTML = sales.map(s => {
     const mc = s.payment_method==='cash'?'ok':s.payment_method?.includes('mtn')?'low':'online';
     const voidTag = s.voided_at ? '<span class="offline-tag" title="'+(s.void_reason||'Voided')+'">🚫 voided</span>' : '';
-    return `<tr>
-      <td style="font-family:'Syne',sans-serif;font-weight:700;font-size:11px;color:var(--accent)">${s.receipt_number||'—'}${s._offline?'<span class="offline-tag">📴</span>':''}${voidTag}</td>
+    const open = !s._offline && /^\d+$/.test(String(s.id)) ? ` onclick="toggleSaleDetails(this,${s.id})" style="cursor:pointer"` : '';
+    return `<tr${open}>
+      <td style="font-family:'Syne',sans-serif;font-weight:700;font-size:11px;color:var(--accent)">${open?'▸ ':''}${s.receipt_number||'—'}${s._offline?'<span class="offline-tag">📴</span>':''}${voidTag}</td>
       <td style="font-size:13px;font-weight:500">${s.customer_name||'Walk-in'}</td>
       <td style="font-family:'Syne',sans-serif;font-weight:700">UGX ${parseInt(s.total_amount||0).toLocaleString()}</td>
       <td><span class="pill ${mc}" style="font-size:10px">${s.payment_method||'—'}</span></td>
@@ -6055,6 +6056,35 @@ function renderSalesPage(sales, total, totalPages) {
   document.getElementById('salesTotalCount').textContent = total;
   document.getElementById('rcptId').textContent = 'RCP-'+new Date().getFullYear()+'-'+String(total+1).padStart(4,'0');
   renderSalesPagination(total, totalPages);
+}
+
+async function toggleSaleDetails(row, id) {
+  const next = row.nextElementSibling;
+  if (next && next.classList.contains('sale-details')) { next.remove(); return; }
+  const tr = document.createElement('tr');
+  tr.className = 'sale-details';
+  tr.innerHTML = '<td colspan="4" style="font-size:12px;line-height:1.7;background:var(--s2)">Loading…</td>';
+  row.after(tr);
+  const cell = tr.firstChild;
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  try {
+    const res = await fetch(`${MedVaultOffline.API_BASE}/api/sales/${id}/details`, { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('mv_token') } });
+    if (!res.ok) throw new Error();
+    const d = await res.json();
+    const today = new Date().toISOString().slice(0, 10);
+    const items = d.items.map(i => {
+      const batches = i.batches.map(b => {
+        const expired = b.expiry_date && b.expiry_date < today;
+        return `<div style="color:${expired ? 'var(--danger)' : 'var(--muted)'}">Batch ${esc(b.batch_number)} · exp ${esc(b.expiry_date || 'not set')}${expired ? ' (expired)' : ''} · qty ${esc(b.quantity)}</div>`;
+      }).join('') || '<div style="color:var(--muted)">Batch not recorded</div>';
+      return `<div style="margin-top:8px"><b>${esc(i.drug_name)}</b> × ${esc(i.quantity)} ${esc(i.unit_label)}${batches}</div>`;
+    }).join('');
+    cell.innerHTML = `<div>${esc(new Date(d.created_at).toLocaleString())}</div>
+      <div>Sold by: <b>${esc(d.sold_by || 'Not recorded')}</b></div>
+      ${d.cashier ? `<div>Cashier: <b>${esc(d.cashier)}</b></div>` : ''}${items}`;
+  } catch (e) {
+    cell.textContent = 'Could not load details. Check your internet, then tap the sale twice.';
+  }
 }
 
 function renderSalesPagination(total, totalPages) {
