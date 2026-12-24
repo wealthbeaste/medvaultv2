@@ -11,10 +11,15 @@
 <title>MedVault — Pharmacy Dashboard</title>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
 <style>
-  :root{--bg:#0a0f1e;--surface:#111827;--surface2:#1a2235;--surface3:#212d42;--border:rgba(255,255,255,0.07);--accent:#00d4aa;--accent2:#3b82f6;--warn:#f59e0b;--danger:#ef4444;--success:#10b981;--text:#f0f4ff;--muted:#6b7a99;
+  :root{--bg:#0a0f1e;--surface:#111827;--surface2:#1a2235;--surface3:#212d42;--border:rgba(255,255,255,0.07);--accent:#00d4aa;--accent2:#3b82f6;--warn:#f59e0b;--danger:#ef4444;--success:#10b981;--text:#f0f4ff;--muted:#98a6c4;
     /* Shorthand aliases used across the UI */
     --s1:var(--surface);--s2:var(--surface2);--s3:var(--surface3);--border2:rgba(255,255,255,0.12);
     --display:'Syne',sans-serif;--font:'DM Sans',sans-serif;}
+  html.light{--bg:#f4f6fb;--surface:#ffffff;--surface2:#eef1f7;--surface3:#e2e7f1;--border:rgba(15,23,42,0.12);--border2:rgba(15,23,42,0.2);--accent:#00866b;--accent2:#1d4ed8;--warn:#b45309;--danger:#c62828;--success:#047857;--text:#0f172a;--muted:#4b5670;color-scheme:light;}
+  html.light .sync-btn{background:rgba(15,23,42,0.07);}
+  html.light .topbar{background:rgba(255,255,255,0.85) !important;}
+  html.light .btn-primary,html.light button[style*="background:var(--accent)"]{color:#fff !important;}
+  html.light .btn-wa{color:#0b6b34 !important;}
   *{margin:0;padding:0;box-sizing:border-box;}
   body{
   font-family:'DM Sans',sans-serif;
@@ -1262,7 +1267,10 @@ img,svg,video{max-width:100%;}
 .catalog-result-item:last-child{border-bottom:none;}
 .catalog-result-item:hover,.catalog-result-item:focus-visible{background:var(--surface2,var(--s2));outline:none;}
 .catalog-result-empty{padding:10px 12px;font-size:12px;color:var(--muted);}
+  .chat-input{background:var(--surface2);color:var(--text);border:1px solid var(--border2);}
 </style>
+<script>try{if(localStorage.getItem('mv_theme')==='light')document.documentElement.classList.add('light')}catch(e){}
+function toggleTheme(){var l=document.documentElement.classList.toggle('light');try{localStorage.setItem('mv_theme',l?'light':'dark')}catch(e){}}</script>
 </head>
 <body>
 
@@ -1425,6 +1433,7 @@ img,svg,video{max-width:100%;}
     <div class="topbar-right">
       <button class="btn btn-wa" onclick="go('whatsapp',document.querySelectorAll('.nav-item')[6])">💬 WhatsApp</button>
       <button class="btn btn-ghost" onclick="manualSync()">🔄 Sync</button>
+      <button class="btn btn-ghost" onclick="toggleTheme()" title="Light or dark" aria-label="Switch light or dark mode">🌓</button>
 
       <!-- NOTIFICATION BELL -->
       <div class="notif-wrap" id="notifWrap">
