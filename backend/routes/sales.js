@@ -45,7 +45,12 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       price_level_id,          // Phase 2: wholesale / tiered pricing
       loyalty_redeem_points,   // Phase 2: points to redeem (reduces total)
       client_txn_id,           // Phase 4: idempotency key from the device (UUID)
+      age_seconds,             // how long ago an offline sale was made
     } = req.body;
+    // Date an offline sale when it happened, up to 30 days back. Anything
+    // else is dated now.
+    const age = Number(age_seconds);
+    const saleAge = Number.isFinite(age) && age > 0 && age <= 30 * 86400 ? Math.round(age) : 0;
 
     if (!Array.isArray(items) || !items.length)
       return err(res, 400, 'VALIDATION_REQUIRED', 'items array is required', 'items');
@@ -113,14 +118,14 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
         try {
           saleRes = await client.query(
             `INSERT INTO sales (pharmacy_id,user_id,receipt_number,customer_name,customer_phone,
-                subtotal,discount_pct,discount_amount,total_amount,payment_method,price_level_id,client_txn_id)
-               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+                subtotal,discount_pct,discount_amount,total_amount,payment_method,price_level_id,client_txn_id,created_at)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW() - $13::int * INTERVAL '1 second') RETURNING *`,
             [pharmacyId, userId || null, receiptNum,
              customer_name || 'Walk-in', customer_phone || null,
              parseFloat(subtotal || 0), parseFloat(discount_pct || 0),
              parseFloat(discount_amount || 0) + redeemDiscount,
              finalTotal, payment_method || 'cash',
-             price_level_id || null, client_txn_id || null]
+             price_level_id || null, client_txn_id || null, saleAge]
           );
           break;
         } catch (insertErr) {
