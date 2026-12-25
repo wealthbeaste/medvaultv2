@@ -2223,7 +2223,9 @@ async function runMigrations() {
     )`,
     `CREATE INDEX IF NOT EXISTS idx_batch_allocations_sale_item ON sale_item_batch_allocations(sale_item_id)`,
 
-    `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS total_cost NUMERIC(12,2) NOT NULL DEFAULT 0`
+    `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS total_cost NUMERIC(12,2) NOT NULL DEFAULT 0`,
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS amount_tendered NUMERIC(14,2)`,
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS change_given NUMERIC(14,2)`
 
   ];
 
