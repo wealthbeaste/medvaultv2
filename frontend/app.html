@@ -4280,10 +4280,15 @@ const MedVaultOffline = {
     while((action=this.pendingActions().find(a=>!tried.has(a.id)))){
       tried.add(action.id);
       try{
+        // Tell the server how long ago a sale happened. An age, rather than
+        // a date, stays right even if this phone's clock is set wrongly.
+        const body = action.type === 'sale'
+          ? { ...action.body, age_seconds: Math.max(0, Math.round((Date.now() - Date.parse(action.timestamp)) / 1000)) || 0 }
+          : action.body;
         const res=await this.requestJSON(action.url,{
           method: action.method,
           token,
-          body: action.body,
+          body,
           timeoutMs: 12000,
         });
         if(!res.ok && res.status>=400 && res.status<500 && ![401,408,429].includes(res.status)){
