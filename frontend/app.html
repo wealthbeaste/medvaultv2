@@ -3085,14 +3085,21 @@ Or open: https://app.medvault.ug</div>
         <div id="collectItems" style="background:var(--s2);border-radius:10px;padding:12px;margin-bottom:16px;max-height:180px;overflow-y:auto;font-size:13px"></div>
         <div style="margin-bottom:16px">
           <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:8px">Payment Method</div>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px" id="collectPayGrid">
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px" id="collectPayGrid">
             <button onclick="selectCollectPay('cash')" class="collectPayBtn" data-method="cash"
               style="padding:10px;border-radius:8px;border:2px solid var(--accent);background:var(--accent);color:#000;font-weight:700;cursor:pointer;font-size:12px">💵 Cash</button>
             <button onclick="selectCollectPay('mtn_momo')" class="collectPayBtn" data-method="mtn_momo"
               style="padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer;font-size:12px">📱 MTN MoMo</button>
             <button onclick="selectCollectPay('airtel_money')" class="collectPayBtn" data-method="airtel_money"
               style="padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer;font-size:12px">📱 Airtel</button>
+            <button onclick="selectCollectPay('card')" class="collectPayBtn" data-method="card"
+              style="padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer;font-size:12px">💳 Card</button>
           </div>
+        </div>
+        <div id="collectCardBox" style="display:none;margin-bottom:16px">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Take the payment on the card machine first. Approve only after it says approved.</div>
+          <input id="collectRef" type="text" maxlength="40" autocomplete="off" placeholder="Slip reference (optional). Never the card number."
+            style="width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-size:14px">
         </div>
         <div id="collectCashBox" style="margin-bottom:16px">
           <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:8px">Amount given by client (UGX)</div>
@@ -6090,6 +6097,7 @@ async function toggleSaleDetails(row, id) {
     cell.innerHTML = `<div>${esc(new Date(d.created_at).toLocaleString())}</div>
       <div>Sold by: <b>${esc(d.sold_by || 'Not recorded')}</b></div>
       ${d.cashier ? `<div>Cashier: <b>${esc(d.cashier)}</b></div>` : ''}
+      ${d.payment_reference ? `<div>Card ref: ${esc(d.payment_reference)}</div>` : ''}
       ${d.amount_tendered != null ? `<div>Given: UGX ${Number(d.amount_tendered).toLocaleString()} · Change: UGX ${Number(d.change_given).toLocaleString()}</div>` : ''}${items}`;
   } catch (e) {
     cell.textContent = 'Could not load details. Check your internet, then tap the sale twice.';
@@ -7888,6 +7896,7 @@ function openCollectModal(dispatchId) {
     document.getElementById('collectQuick').innerHTML=[total,...notes].map((n,i)=>
       `<button type="button" onclick="setCollectGiven(${n})" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer">${i?n.toLocaleString():'Exact'}</button>`).join('');
     document.getElementById('collectGiven').value='';
+    document.getElementById('collectRef').value='';
     selectCollectPay('cash');
     const m=document.getElementById('collectModal'); if(m){ m.style.display='flex'; }
   });
@@ -7913,6 +7922,7 @@ function setCollectGiven(n) {
 function updateCollectChange() {
   const cash=currentCollectPayMethod==='cash';
   document.getElementById('collectCashBox').style.display=cash?'block':'none';
+  document.getElementById('collectCardBox').style.display=currentCollectPayMethod==='card'?'block':'none';
   const given=collectGivenValue(), total=Math.round(Number(currentCollectSaleData?.total_amount||0));
   const input=document.getElementById('collectGiven');
   if(input.value) input.value=given.toLocaleString('en-US');
@@ -7938,7 +7948,8 @@ async function confirmCollectPayment() {
     const res=await fetch(API()+`/api/dispatch/${currentCollectDispatchId}/collect`,{
       method:'POST',headers:{...H(),'Content-Type':'application/json'},
       body:JSON.stringify({payment_method:currentCollectPayMethod,
-        amount_tendered:currentCollectPayMethod==='cash'?collectGivenValue():undefined}),
+        amount_tendered:currentCollectPayMethod==='cash'?collectGivenValue():undefined,
+        payment_reference:currentCollectPayMethod==='card'?document.getElementById('collectRef').value.trim():undefined}),
     });
     const data=await res.json();
     if(!res.ok){
@@ -7987,7 +7998,8 @@ async function confirmCollectPayment() {
       document.getElementById('rExtra').innerHTML = row('Cashier', cashierName) +
         (data.sale?.amount_tendered != null
           ? row('Amount given', money(data.sale.amount_tendered)) + row('<b>Change</b>', '<b>' + money(data.sale.change_given) + '</b>')
-          : '');
+          : '') +
+        (data.sale?.payment_reference ? row('Card ref', String(data.sale.payment_reference).replace(/[<>&]/g, '')) : '');
       document.getElementById('rItems').innerHTML   = its.length
         ? its.map(i => `<div class="ri"><span>${i.drug_name||i.name||'Item'}</span><span style="text-align:center">${fmtQty(i.quantity,i.unit_label)}</span><span style="text-align:right">UGX ${Number((i.unit_price||0)*i.quantity).toLocaleString()}</span></div>`).join('')
         : `<div class="ri"><span>Sale items</span><span style="text-align:center">—</span><span style="text-align:right">UGX ${saleTot.toLocaleString()}</span></div>`;
