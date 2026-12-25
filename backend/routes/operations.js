@@ -221,6 +221,18 @@ module.exports = function registerOperationsRoutes(app, { query, pool, getNextRe
         return err(res, 404, 'CONFLICT_DISPATCH_DONE', 'Dispatch not found or already collected', 'id');
       }
       const ps    = pr.rows[0];
+      // Cash handed over by the client, if the screen sent it. Change is
+      // always worked out here, never taken from the phone.
+      let tendered = null, change = null;
+      if (payment_method === 'cash' && req.body.amount_tendered != null) {
+        tendered = Number(req.body.amount_tendered);
+        const due = Number(ps.total_amount);
+        if (!Number.isFinite(tendered) || tendered < due || tendered > 1e9) {
+          await client.query('ROLLBACK');
+          return err(res, 400, 'VALIDATION_INVALID', 'Amount given is less than the total, or not valid', 'amount_tendered');
+        }
+        change = +(tendered - due).toFixed(2);
+      }
       const items = typeof ps.items === 'string' ? JSON.parse(ps.items) : ps.items;
 
       // Receipt numbering: same pattern as POST /api/sales — increment on
@@ -258,6 +270,12 @@ module.exports = function registerOperationsRoutes(app, { query, pool, getNextRe
           }
           throw insertErr;
         }
+      }
+
+      if (tendered !== null) {
+        await client.query(`UPDATE sales SET amount_tendered=$1, change_given=$2 WHERE id=$3`, [tendered, change, sale.id]);
+        sale.amount_tendered = tendered;
+        sale.change_given = change;
       }
 
       // VAT snapshot — same logic/columns as POST /api/sales, so a

@@ -3079,7 +3079,7 @@ Or open: https://app.medvault.ug</div>
 
     <!-- ═══ PAYMENT COLLECTION MODAL ═══ -->
     <div id="collectModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:9999;align-items:center;justify-content:center">
-      <div style="background:var(--s1);border:1px solid var(--border);border-radius:16px;padding:28px;width:90%;max-width:420px">
+      <div style="background:var(--s1);border:1px solid var(--border);border-radius:16px;padding:28px;width:90%;max-width:420px;max-height:92vh;overflow-y:auto">
         <div style="font-family:var(--display);font-weight:800;font-size:18px;margin-bottom:4px">💳 Collect Payment</div>
         <div id="collectSummary" style="font-size:13px;color:var(--muted);margin-bottom:20px"></div>
         <div id="collectItems" style="background:var(--s2);border-radius:10px;padding:12px;margin-bottom:16px;max-height:180px;overflow-y:auto;font-size:13px"></div>
@@ -3094,10 +3094,17 @@ Or open: https://app.medvault.ug</div>
               style="padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer;font-size:12px">📱 Airtel</button>
           </div>
         </div>
+        <div id="collectCashBox" style="margin-bottom:16px">
+          <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:8px">Amount given by client (UGX)</div>
+          <input id="collectGiven" type="text" inputmode="numeric" autocomplete="off" oninput="updateCollectChange()" placeholder="0"
+            style="width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-size:20px;font-weight:700">
+          <div id="collectQuick" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+          <div id="collectChange" style="margin-top:10px;font-size:18px;font-weight:800;text-align:center"></div>
+        </div>
         <div style="display:flex;gap:10px">
           <button onclick="confirmCollectPayment()" id="confirmCollectBtn"
             style="flex:1;padding:14px;border-radius:10px;background:var(--accent);color:#000;border:none;font-family:var(--display);font-weight:800;font-size:15px;cursor:pointer">
-            ✅ Confirm Payment
+            ✅ Approve Payment
           </button>
           <button onclick="closeCollectModal()"
             style="padding:14px 18px;border-radius:10px;background:var(--s2);color:var(--text);border:1px solid var(--border);font-weight:700;cursor:pointer">
@@ -3890,6 +3897,7 @@ Or open: https://app.medvault.ug</div>
         <div class="rtr rgrand"><span>TOTAL</span><span id="rTot"></span></div>
         <div class="rtr" style="margin-top:5px"><span>Payment</span><span id="rPay"></span></div>
         <div class="rtr" style="margin-top:5px"><span>Dispensed by</span><span id="rDisp" style="color:var(--muted)"></span></div>
+        <div id="rExtra"></div>
       </div>
       <div class="rfooter">Thank you for your purchase!<br>Keep medicines out of reach of children.<br><strong>MedVault</strong> · medvault.ug</div>
     </div>
@@ -6081,7 +6089,8 @@ async function toggleSaleDetails(row, id) {
     }).join('');
     cell.innerHTML = `<div>${esc(new Date(d.created_at).toLocaleString())}</div>
       <div>Sold by: <b>${esc(d.sold_by || 'Not recorded')}</b></div>
-      ${d.cashier ? `<div>Cashier: <b>${esc(d.cashier)}</b></div>` : ''}${items}`;
+      ${d.cashier ? `<div>Cashier: <b>${esc(d.cashier)}</b></div>` : ''}
+      ${d.amount_tendered != null ? `<div>Given: UGX ${Number(d.amount_tendered).toLocaleString()} · Change: UGX ${Number(d.change_given).toLocaleString()}</div>` : ''}${items}`;
   } catch (e) {
     cell.textContent = 'Could not load details. Check your internet, then tap the sale twice.';
   }
@@ -6520,7 +6529,7 @@ function clearLocal() {
 // ═══════════════════════════════════════════════════════════
 // RECEIPT
 // ═══════════════════════════════════════════════════════════
-function closeModal(){ document.getElementById('overlay').classList.remove('open'); }
+function closeModal(){ document.getElementById('overlay').classList.remove('open'); document.getElementById('rExtra').innerHTML=''; }
 function printRcpt(){
   const c=document.getElementById('rcptPaper').innerHTML;
   const w=window.open('','_blank','width=400,height=620');
@@ -7874,6 +7883,11 @@ function openCollectModal(dispatchId) {
          <span>${i.drug_name} ×${i.quantity}</span>
          <span style="font-weight:700">UGX ${Number(i.unit_price*i.quantity).toLocaleString()}</span>
        </div>`).join('');
+    const total=Math.round(Number(d.total_amount));
+    const notes=[5000,10000,20000,50000,100000].filter(n=>n>total).slice(0,4);
+    document.getElementById('collectQuick').innerHTML=[total,...notes].map((n,i)=>
+      `<button type="button" onclick="setCollectGiven(${n})" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer">${i?n.toLocaleString():'Exact'}</button>`).join('');
+    document.getElementById('collectGiven').value='';
     selectCollectPay('cash');
     const m=document.getElementById('collectModal'); if(m){ m.style.display='flex'; }
   });
@@ -7886,6 +7900,28 @@ function selectCollectPay(method) {
     btn.style.color=sel?'#000':'var(--text)';
     btn.style.borderColor=sel?'var(--accent)':'var(--border)';
   });
+  updateCollectChange();
+}
+function collectGivenValue() {
+  return Number(document.getElementById('collectGiven').value.replace(/\D/g,''));
+}
+function setCollectGiven(n) {
+  document.getElementById('collectGiven').value=n.toLocaleString('en-US');
+  updateCollectChange();
+}
+// Cash can only be approved once the client has given at least the total.
+function updateCollectChange() {
+  const cash=currentCollectPayMethod==='cash';
+  document.getElementById('collectCashBox').style.display=cash?'block':'none';
+  const given=collectGivenValue(), total=Math.round(Number(currentCollectSaleData?.total_amount||0));
+  const input=document.getElementById('collectGiven');
+  if(input.value) input.value=given.toLocaleString('en-US');
+  const out=document.getElementById('collectChange');
+  const short=cash && given<total;
+  out.style.color=short?'var(--danger)':'var(--accent)';
+  out.textContent=!input.value?'Enter the amount given':short?`Short by UGX ${(total-given).toLocaleString()}`:`Change: UGX ${(given-total).toLocaleString()}`;
+  const btn=document.getElementById('confirmCollectBtn');
+  btn.disabled=short; btn.style.opacity=short?'0.5':'1';
 }
 function closeCollectModal() {
   const m=document.getElementById('collectModal');
@@ -7901,12 +7937,13 @@ async function confirmCollectPayment() {
   try {
     const res=await fetch(API()+`/api/dispatch/${currentCollectDispatchId}/collect`,{
       method:'POST',headers:{...H(),'Content-Type':'application/json'},
-      body:JSON.stringify({payment_method:currentCollectPayMethod}),
+      body:JSON.stringify({payment_method:currentCollectPayMethod,
+        amount_tendered:currentCollectPayMethod==='cash'?collectGivenValue():undefined}),
     });
     const data=await res.json();
     if(!res.ok){
       showToast('❌ '+(data.error||'Payment failed'),'warn');
-      if(btn){btn.textContent='✅ Confirm Payment';btn.disabled=false;}
+      if(btn){btn.textContent='✅ Approve Payment';btn.disabled=false;}
       return;
     }
     // Snapshot before closeCollectModal() wipes currentCollectSaleData and currentCollectPayMethod
@@ -7943,7 +7980,14 @@ async function confirmCollectPayment() {
       document.getElementById('rDisc').textContent  = saleDisc ? `- UGX ${saleDa.toLocaleString()} (${saleDisc}%)` : 'None';
       document.getElementById('rTot').textContent   = saleTot  ? 'UGX ' + saleTot.toLocaleString()  : '—';
       document.getElementById('rPay').textContent   = snapshotPayMethod.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
-      document.getElementById('rDisp').textContent  = collectedUser?.name || '—';
+      document.getElementById('rDisp').textContent  = sd.dispensor_name || '—';
+      const money = v => 'UGX ' + Number(v).toLocaleString();
+      const row = (label, value) => `<div class="rtr" style="margin-top:5px"><span>${label}</span><span>${value}</span></div>`;
+      const cashierName = String(collectedUser?.name || '—').replace(/[<>&]/g, '');
+      document.getElementById('rExtra').innerHTML = row('Cashier', cashierName) +
+        (data.sale?.amount_tendered != null
+          ? row('Amount given', money(data.sale.amount_tendered)) + row('<b>Change</b>', '<b>' + money(data.sale.change_given) + '</b>')
+          : '');
       document.getElementById('rItems').innerHTML   = its.length
         ? its.map(i => `<div class="ri"><span>${i.drug_name||i.name||'Item'}</span><span style="text-align:center">${fmtQty(i.quantity,i.unit_label)}</span><span style="text-align:right">UGX ${Number((i.unit_price||0)*i.quantity).toLocaleString()}</span></div>`).join('')
         : `<div class="ri"><span>Sale items</span><span style="text-align:center">—</span><span style="text-align:right">UGX ${saleTot.toLocaleString()}</span></div>`;
@@ -7975,7 +8019,7 @@ async function confirmCollectPayment() {
   } catch(e){
     showToast('❌ Network error — could not collect payment','warn');
   } finally {
-    if(btn){btn.textContent='✅ Confirm Payment';btn.disabled=false;}
+    if(btn){btn.textContent='✅ Approve Payment';btn.disabled=false;}
   }
 }
 async function cancelDispatch(dispatchId) {
