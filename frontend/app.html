@@ -4243,6 +4243,8 @@ const MedVaultOffline = {
       let gotAny = false;
       if(inv.ok && inv.data.drugs) {
         const drugs = inv.data.drugs;
+        const waiting = new Set(this.pendingActions().map(a=>a.localDrugId).filter(Boolean));
+        this.getTable('drugs').filter(d=>waiting.has(d.id)).forEach(d=>drugs.push(d));
         this.pendingActions().filter(a=>a.type==='sale').forEach(a=>(a.body?.items||[]).forEach(item=>{
           const d = drugs.find(x=>x.id===item.drug_id);
           if(d) d.quantity = Math.max(0, d.quantity - item.quantity);
@@ -4277,7 +4279,7 @@ const MedVaultOffline = {
     const results=[];
     // Re-read the queue each time so a sale made during this run is sent too.
     let action;
-    while((action=this.pendingActions().find(a=>!tried.has(a.id)))){
+    while((action=this.pendingActions().find(a=>!tried.has(a.id) && !this.needsDrugId(a)))){
       tried.add(action.id);
       try{
         // Tell the server how long ago a sale happened. An age, rather than
@@ -4297,6 +4299,7 @@ const MedVaultOffline = {
         if(res.ok){
           action.synced=true;pushed++;
           results.push({action, response:res.data});
+          if (action.type === 'drug' && action.method === 'POST' && res.data?.id) this.resolveDrugId(action, res.data.id);
           // Reconcile: swap the temporary local-id sale record for the
           // server's authoritative row (real id, real receipt number),
           // so the local cache never has to be blown away wholesale to
@@ -4393,13 +4396,40 @@ const MedVaultOffline = {
     this.saveTable('customers', customers);
   },
 
+  // True while an action still points at a medicine the server hasn't created.
+  needsDrugId(a){
+    const local = v => String(v).startsWith('offline_');
+    return /\/offline_/.test(a.url || '') || local(a.body?.drug_id) || (a.body?.items || []).some(i => local(i.drug_id));
+  },
+  // The server created a medicine: swap its temporary id for the real one
+  // everywhere it is waiting to be used.
+  resolveDrugId(action, serverId){
+    const drugs = this.getTable('drugs');
+    const localId = action.localDrugId
+      || drugs.find(d => d._offline && d.name === action.body?.name)?.id;
+    if (!localId) return;
+    const drug = drugs.find(d => d.id === localId);
+    if (drug) { drug.id = serverId; delete drug._offline; this.saveTable('drugs', drugs); }
+    const swap = i => { if (i && i.drug_id === localId) i.drug_id = serverId; };
+    this.getQueue().forEach(a => {
+      if (a.url === `/api/inventory/${localId}`) a.url = `/api/inventory/${serverId}`;
+      swap(a.body);
+      (a.body?.items || []).forEach(swap);
+      delete a.error;
+    });
+    this.saveQueue(this.getQueue());
+    if (typeof cart !== 'undefined') cart.forEach(swap);
+    if (typeof allDrugs !== 'undefined') allDrugs = this.getDrugs();
+  },
+
   // Add a drug locally (works offline)
   addDrugLocal(drugData){
     const drugs=this.getTable('drugs');
     const drug={id:'offline_'+Date.now(),...drugData,stock_status:'ok',created_at:new Date().toISOString(),_offline:true};
     drugs.push(drug);
     this.saveTable('drugs',drugs);
-    this.queueAction({type:'drug',method:'POST',url:'/api/inventory',body:drugData});
+    this.queueAction({type:'drug',method:'POST',url:'/api/inventory',body:drugData,localDrugId:drug.id});
+    if (this.isOnline()) this.pushToServer(localStorage.getItem('mv_token'));
     return drug;
   },
 
@@ -5812,7 +5842,7 @@ function searchDrug() {
   if (!q) { dd.classList.remove('open'); return; }
   const m = allDrugs.filter(d => d.name.toLowerCase().includes(q)).slice(0, 8);
   if (!m.length) { dd.classList.remove('open'); return; }
-  dd.innerHTML = m.map(d => `<div class="ddi" onclick="addToCart(${d.id})">
+  dd.innerHTML = m.map(d => `<div class="ddi" onclick="addToCart('${d.id}')">
     <div><div style="font-weight:500">${d.name}</div><div style="font-size:11px;color:var(--muted)">${d.category}</div></div>
     <div style="text-align:right"><div style="color:var(--accent);font-weight:600">UGX ${parseInt(d.unit_price).toLocaleString()}</div>
     <div style="font-size:11px;color:var(--muted)">${d.quantity} ${(d.unit_label||'unit')}${d.quantity===1?'':'s'} in stock</div></div>
@@ -5822,8 +5852,9 @@ function searchDrug() {
 document.addEventListener('click', e => { if (!e.target.closest('.dsrch')) document.getElementById('drugDrop')?.classList.remove('open'); });
 
 function addToCart(id) {
-  const d = (allDrugs || MedVaultOffline.getDrugs()).find(x => x.id === id);
+  const d = (allDrugs || MedVaultOffline.getDrugs()).find(x => String(x.id) === String(id));
   if (!d) return;
+  id = d.id;
   const ex = cart.find(x => x.drug_id === id);
   if (ex) ex.quantity++;
   else cart.push({
@@ -7446,7 +7477,7 @@ async function submitStockAdj() {
     // Call the dedicated /api/inventory/adjust endpoint
     const base  = MedVaultOffline?.API_BASE || '';
     const token = localStorage.getItem('mv_token');
-    if (MedVaultOffline.isOnline() && token) {
+    if (MedVaultOffline.isOnline() && token && !String(adjDrugId).startsWith('offline_')) {
       const r = await fetch(base + '/api/inventory/adjust', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
@@ -7456,7 +7487,7 @@ async function submitStockAdj() {
       if (!r.ok) { showToast('❌ ' + (data.error || 'Error saving adjustment'), 'error'); return; }
     } else {
       // Offline: update local cache and queue the same adjustment for later sync
-      MedVaultOffline.queueAction({ type:'adjust', method:'POST', url:'/api/inventory/adjust', body: { drug_id: parseInt(adjDrugId), quantity_after: newQty, type: apiType, reason } });
+      MedVaultOffline.queueAction({ type:'adjust', method:'POST', url:'/api/inventory/adjust', body: { drug_id: /^\d+$/.test(adjDrugId) ? Number(adjDrugId) : adjDrugId, quantity_after: newQty, type: apiType, reason } });
     }
 
     // Always update local cache immediately for responsiveness
