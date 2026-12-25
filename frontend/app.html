@@ -4050,7 +4050,7 @@ const MedVaultOffline = {
   // cache stops a slow hydration from clobbering a write that happened
   // after hydration started.
   _dbCache:null, _dbGen:0,
-  _queueCache:null, _queueGen:0,
+  _queueCache:null,
   _metaCache:null, _metaGen:0,
 
   _seedAndHydrate(cacheProp, genProp, idbKey, lsKey, parseFallback){
@@ -4076,11 +4076,43 @@ const MedVaultOffline = {
   getTable(t){ return this.getDB()[t]||[]; },
   saveTable(t,rows){ const db=this.getDB(); db[t]=rows; this.saveDB(db); },
 
-  getQueue(){ return this._seedAndHydrate('_queueCache','_queueGen','queue',this.QUEUE_KEY,'[]'); },
+  // The queue holds sales the server doesn't have yet, so it must never be
+  // overwritten before the saved copy has been read back.
+  _queueReady:null, _queueLoaded:false,
+  loadQueue(){
+    if (this._queueReady) return this._queueReady;
+    if (this._queueCache === null) {
+      try { this._queueCache = JSON.parse(localStorage.getItem(this.QUEUE_KEY) || '[]'); }
+      catch { this._queueCache = []; }
+    }
+    if (!MVStore.hasIDB()) { this._queueLoaded = true; return this._queueReady = Promise.resolve(); }
+    return this._queueReady = MVStore.get('queue').then(saved => {
+      const byId = new Map((saved || []).map(a => [a.id, a]));
+      this._queueCache.forEach(a => byId.set(a.id, a));
+      this._queueCache = [...byId.values()];
+      this._queueLoaded = true;
+      this.saveQueue(this._queueCache);
+      this.updateSyncUI();
+    });
+  },
+  getQueue(){ this.loadQueue(); return this._queueCache; },
   saveQueue(q){
-    this._queueCache = q; this._queueGen++;
-    if (MVStore.hasIDB()) MVStore.set('queue', q);
+    this._queueCache = q;
+    if (MVStore.hasIDB()) { if (this._queueLoaded) MVStore.set('queue', q); }
     else { try { localStorage.setItem(this.QUEUE_KEY, JSON.stringify(q)); } catch(e) {} }
+  },
+
+  // Which pharmacy the current login belongs to, read from the login token.
+  ownerId(){
+    try {
+      const part = (localStorage.getItem('mv_token') || '').split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+      return JSON.parse(atob(part)).pharmacyId ?? null;
+    } catch(e) { return null; }
+  },
+  // Unsent changes that belong to the pharmacy now logged in.
+  pendingActions(){
+    const me = this.ownerId();
+    return this.getQueue().filter(a => !a.synced && (a.owner == null || a.owner === me));
   },
 
   getMeta(){ return this._seedAndHydrate('_metaCache','_metaGen','meta',this.META_KEY,'{}'); },
@@ -4101,10 +4133,10 @@ const MedVaultOffline = {
   // re-hydrates when it's null.
   async clearAll(){
     localStorage.removeItem(this.DB_KEY);
-    localStorage.removeItem(this.QUEUE_KEY);
     localStorage.removeItem(this.META_KEY);
+    await this.loadQueue();
+    const unsent = this.getQueue().filter(a => !a.synced);
     this._dbCache = null; this._dbGen++;
-    this._queueCache = null; this._queueGen++;
     this._metaCache = null; this._metaGen++;
     if (MVStore.hasIDB()) {
       try {
@@ -4121,6 +4153,8 @@ const MedVaultOffline = {
         }
       } catch(e) {}
     }
+    // Put unsent sales back: clearing the screen cache must never lose them.
+    this.saveQueue(unsent);
   },
 
   async requestJSON(path, options = {}){
@@ -4156,7 +4190,7 @@ const MedVaultOffline = {
 
   queueAction(action){
     const q=this.getQueue();
-    q.push({...action,id:Date.now()+Math.random(),timestamp:new Date().toISOString(),synced:false});
+    q.push({...action,owner:this.ownerId(),id:Date.now()+Math.random(),timestamp:new Date().toISOString(),synced:false});
     this.saveQueue(q);
     this.updateSyncUI();
   },
@@ -4207,7 +4241,14 @@ const MedVaultOffline = {
       }
 
       let gotAny = false;
-      if(inv.ok && inv.data.drugs)           { this.saveTable('drugs', inv.data.drugs);      gotAny=true; }
+      if(inv.ok && inv.data.drugs) {
+        const drugs = inv.data.drugs;
+        this.pendingActions().filter(a=>a.type==='sale').forEach(a=>(a.body?.items||[]).forEach(item=>{
+          const d = drugs.find(x=>x.id===item.drug_id);
+          if(d) d.quantity = Math.max(0, d.quantity - item.quantity);
+        }));
+        this.saveTable('drugs', drugs); gotAny=true;
+      }
       if(sales.ok && sales.data.sales)       { this.mergeTable('sales', sales.data.sales, {keepUnsynced:true}); gotAny=true; }
       if(orders.ok && orders.data.orders)    { this.mergeTable('orders', orders.data.orders); gotAny=true; }
       if(customers.ok && customers.data.customers){ this.saveTable('customers', customers.data.customers); gotAny=true; }
@@ -4222,13 +4263,22 @@ const MedVaultOffline = {
     }catch(e){ return {success:false,reason:e.message}; }
   },
 
-  async pushToServer(token){
+  _pushing:null,
+  pushToServer(token){
+    if (!this._pushing) this._pushing = this._push(token).finally(() => { this._pushing = null; });
+    return this._pushing;
+  },
+  async _push(token){
     if(!this.isOnline()) return {success:false,pushed:0,results:[]};
-    const queue=this.getQueue().filter(a=>!a.synced);
-    if(!queue.length) return {success:true,pushed:0,results:[]};
+    await this.loadQueue();
+    if(!this.pendingActions().length) return {success:true,pushed:0,results:[]};
+    const tried=new Set();
     let pushed=0;
     const results=[];
-    for(const action of queue){
+    // Re-read the queue each time so a sale made during this run is sent too.
+    let action;
+    while((action=this.pendingActions().find(a=>!tried.has(a.id)))){
+      tried.add(action.id);
       try{
         const res=await this.requestJSON(action.url,{
           method: action.method,
@@ -4236,6 +4286,9 @@ const MedVaultOffline = {
           body: action.body,
           timeoutMs: 12000,
         });
+        if(!res.ok && res.status>=400 && res.status<500 && ![401,408,429].includes(res.status)){
+          action.error = res.data?.message || res.data?.error || ('Error '+res.status);
+        }
         if(res.ok){
           action.synced=true;pushed++;
           results.push({action, response:res.data});
@@ -4254,8 +4307,7 @@ const MedVaultOffline = {
         }
       }catch(e){}
     }
-    const remaining=queue.filter(a=>!a.synced);
-    this.saveQueue(remaining);
+    this.saveQueue(this.getQueue().filter(a=>!a.synced));
     this.saveMeta({lastPush:new Date().toISOString()});
     this.updateSyncUI();
     return {success:true,pushed,results};
@@ -4400,7 +4452,8 @@ const MedVaultOffline = {
   },
 
   updateSyncUI(){
-    const queue=this.getQueue().filter(a=>!a.synced);
+    const queue=this.pendingActions();
+    const rejected=queue.filter(a=>a.error);
     const meta=this.getMeta();
     const online=this.isOnline();
     const bar=document.getElementById('syncBar');
@@ -4412,6 +4465,10 @@ const MedVaultOffline = {
       bar.style.background='rgba(239,68,68,0.1)';bar.style.borderBottomColor='rgba(239,68,68,0.2)';
       dot.style.background='#ef4444';dot.style.animation='none';
       txt.textContent='📴 Offline — changes saved locally, will sync when reconnected';
+    } else if(rejected.length>0){
+      bar.style.background='rgba(239,68,68,0.1)';bar.style.borderBottomColor='rgba(239,68,68,0.2)';
+      dot.style.background='#ef4444';dot.style.animation='none';
+      txt.textContent=`⚠️ ${rejected.length} change${rejected.length>1?'s':''} rejected by the server: ${rejected[0].error}`;
     } else if(queue.length>0){
       bar.style.background='rgba(245,158,11,0.08)';bar.style.borderBottomColor='rgba(245,158,11,0.2)';
       dot.style.background='#f59e0b';dot.style.animation='none';
@@ -4439,6 +4496,7 @@ const MedVaultOffline = {
       showToast('📴 You\'re offline — MedVault keeps working. Saving changes locally.','warn');
     });
     this.updateSyncUI();
+    this.loadQueue().then(()=>this.pushToServer(token));
     setInterval(async()=>{ if(this.isOnline()&&this._token) await this.sync(this._token); },120000);
   },
 };
@@ -7392,8 +7450,8 @@ async function submitStockAdj() {
       const data = await r.json();
       if (!r.ok) { showToast('❌ ' + (data.error || 'Error saving adjustment'), 'error'); return; }
     } else {
-      // Offline: update local cache and queue PUT for later sync
-      MedVaultOffline.queueAction({ type:'drug', method:'PUT', url:`/api/inventory/${adjDrugId}`, body: { quantity: newQty, _adj_reason: reason } });
+      // Offline: update local cache and queue the same adjustment for later sync
+      MedVaultOffline.queueAction({ type:'adjust', method:'POST', url:'/api/inventory/adjust', body: { drug_id: parseInt(adjDrugId), quantity_after: newQty, type: apiType, reason } });
     }
 
     // Always update local cache immediately for responsiveness
@@ -7776,7 +7834,11 @@ setInterval(wrapTablesForMobile, 2000);
 // LOGOUT
 // ════════════════════════════════════════════════════════════
 async function doLogout() {
-  if (!confirm('Log out of MedVault?')) return;
+  await MedVaultOffline.loadQueue();
+  const waiting = MedVaultOffline.pendingActions().length;
+  if (!confirm(waiting
+    ? `${waiting} change(s) have not reached the server yet. They stay on this phone and are sent when this pharmacy logs in again. Log out?`
+    : 'Log out of MedVault?')) return;
   // Clear ALL pharmacy-specific cached data so the next login starts fresh
   localStorage.removeItem('mv_token');
   localStorage.removeItem('mv_user');
