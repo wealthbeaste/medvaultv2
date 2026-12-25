@@ -491,6 +491,7 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
         cashier: dispatch ? s.user_name : null,
         amount_tendered: s.amount_tendered ?? null,
         change_given: s.change_given ?? null,
+        payment_reference: s.payment_reference ?? null,
         items: items.map(i => ({ ...i, batches: batches.filter(b => b.sale_item_id === i.id) })),
       });
     } catch (e) {

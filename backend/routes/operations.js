@@ -203,6 +203,11 @@ module.exports = function registerOperationsRoutes(app, { query, pool, getNextRe
     const { pharmacyId, userId } = req.user;
     const { payment_method } = req.body;
     if (!payment_method) return err(res, 400, 'VALIDATION_REQUIRED', 'Payment method is required', 'payment_method');
+    const reference = payment_method === 'card' ? String(req.body.payment_reference || '').trim().slice(0, 40) : '';
+    // A full card number must never be stored.
+    if (/\d{13,19}/.test(reference.replace(/[\s-]/g, ''))) {
+      return err(res, 400, 'VALIDATION_INVALID', 'That looks like a card number. Enter the slip reference only.', 'payment_reference');
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -276,6 +281,11 @@ module.exports = function registerOperationsRoutes(app, { query, pool, getNextRe
         await client.query(`UPDATE sales SET amount_tendered=$1, change_given=$2 WHERE id=$3`, [tendered, change, sale.id]);
         sale.amount_tendered = tendered;
         sale.change_given = change;
+      }
+
+      if (reference) {
+        await client.query(`UPDATE sales SET payment_reference=$1 WHERE id=$2`, [reference, sale.id]);
+        sale.payment_reference = reference;
       }
 
       // VAT snapshot — same logic/columns as POST /api/sales, so a

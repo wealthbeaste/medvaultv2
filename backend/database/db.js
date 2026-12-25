@@ -2225,7 +2225,8 @@ async function runMigrations() {
 
     `ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS total_cost NUMERIC(12,2) NOT NULL DEFAULT 0`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS amount_tendered NUMERIC(14,2)`,
-    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS change_given NUMERIC(14,2)`
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS change_given NUMERIC(14,2)`,
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_reference VARCHAR(40)`
 
   ];
 
