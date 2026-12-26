@@ -4,7 +4,9 @@
 // Save this as: service-worker.js (in the same folder as your HTML)
 // ============================================================
 
-const CACHE_NAME = 'medvault-v4';
+const CACHE_NAME = 'medvault-v5';
+// Cached separately so a missing page above cannot stop these.
+const SCRIPTS = ['/js/stock-count.js?v=3', '/js/partners.js?v=2', '/js/saleflow.js?v=1'];
 const CACHE_URLS = [
   '/',
   '/app',
@@ -21,6 +23,7 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
       console.log('[SW] Caching app files');
+      cache.addAll(SCRIPTS).catch(err => console.log('[SW] Scripts not cached:', err.message));
       return cache.addAll(CACHE_URLS).catch(err => {
         console.log('[SW] Cache failed (some files may not exist yet):', err.message);
       });

@@ -5986,7 +5986,7 @@ function renderCart() {
   if (window.applyAgreedPrices) applyAgreedPrices();
   const el = document.getElementById('cartEl');
   document.getElementById('cartCount').textContent = cart.reduce((s,c)=>s+c.quantity,0);
-  if (!cart.length) { el.innerHTML='<div class="cempty">💊 No items. Search above to add drugs.</div>'; document.getElementById('chargeBtn').disabled=true; const db=document.getElementById('dispatchBtn'); if(db) db.disabled=true; return; }
+  if (!cart.length) { el.innerHTML='<div class="cempty">💊 No items. Tap Add Product.</div>'; document.getElementById('chargeBtn').disabled=true; const db=document.getElementById('dispatchBtn'); if(db) db.disabled=true; return; }
   el.innerHTML = cart.map((c,i) => {
     const meta = [];
     if (c.batch_number) meta.push(`Batch ${c.batch_number}`);
@@ -6003,8 +6003,8 @@ function renderCart() {
       ? `<div class="ciup" style="color:var(--accent)">+ UGX ${addonAmt.toLocaleString()} add-on${c.addon_reason ? ' · ' + c.addon_reason : ''} <span onclick="editAddon(${i})" style="text-decoration:underline;cursor:pointer">edit</span></div>`
       : `<div class="ciup" style="opacity:0.7;cursor:pointer" onclick="editAddon(${i})">+ Add amount</div>`;
     return `<div class="citem">
-    <div><div class="cinm">${c.drug_name}</div><div class="ciup">UGX ${parseInt(c.unit_price).toLocaleString()} per ${c.unit_label||'unit'}${meta.length ? ' · ' + meta.join(' · ') : ''}</div>${addonLine}</div>
-    <div class="qctrl"><button class="qbtn" onclick="cq(${i},-1)">−</button><div class="qnum">${c.quantity}</div><button class="qbtn" onclick="cq(${i},1)">+</button></div>
+    <div><div class="cinm" onclick="window.editCartLine&&editCartLine(${i})">${c.drug_name}</div><div class="ciup">UGX ${parseInt(c.unit_price).toLocaleString()} per ${c.unit_label||'unit'}${meta.length ? ' · ' + meta.join(' · ') : ''}</div>${addonLine}</div>
+    <div class="qctrl"><button class="qbtn" onclick="cq(${i},-1)">−</button><div class="qnum" onclick="window.editCartLine&&editCartLine(${i})">${c.quantity}</div><button class="qbtn" onclick="cq(${i},1)">+</button></div>
     <div class="citot">UGX ${(effPrice*c.quantity).toLocaleString()}</div>
     <div class="cirm" onclick="cr(${i})">✕</div>
   </div>`;
@@ -15091,6 +15091,7 @@ async function submitNewPrescription() {
 }
 </script>
 <script src="/js/stock-count.js?v=3"></script>
-<script src="/js/partners.js?v=1"></script>
+<script src="/js/partners.js?v=2"></script>
+<script src="/js/saleflow.js?v=1"></script>
 </body>
 </html>
