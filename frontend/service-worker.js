@@ -4,9 +4,9 @@
 // Save this as: service-worker.js (in the same folder as your HTML)
 // ============================================================
 
-const CACHE_NAME = 'medvault-v8';
+const CACHE_NAME = 'medvault-v9';
 // Cached separately so a missing page above cannot stop these.
-const SCRIPTS = ['/js/stock-count.js?v=3', '/js/partners.js?v=2', '/js/saleflow.js?v=2', '/js/customercard.js?v=1', '/js/staffreport.js?v=1', '/js/market.js?v=1'];
+const SCRIPTS = ['/js/stock-count.js?v=3', '/js/partners.js?v=2', '/js/saleflow.js?v=2', '/js/customercard.js?v=1', '/js/staffreport.js?v=1', '/js/market.js?v=1', '/js/purchases.js?v=1'];
 const CACHE_URLS = [
   '/',
   '/app',
