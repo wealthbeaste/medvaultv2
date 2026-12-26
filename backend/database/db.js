@@ -312,6 +312,7 @@ async function runMigrations() {
 
     // Add email column to customers if missing
     `ALTER TABLE customers ADD COLUMN IF NOT EXISTS email VARCHAR(255)`,
+    `ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_class VARCHAR(30) NOT NULL DEFAULT 'retail'`,
 
     // Add idx for customers
     `CREATE INDEX IF NOT EXISTS idx_customers_pharmacy ON customers(pharmacy_id)`,
@@ -2255,6 +2256,28 @@ async function runMigrations() {
       amount       NUMERIC(12,2) NOT NULL DEFAULT 0,
       restocked    BOOLEAN NOT NULL DEFAULT FALSE
     )`,
+    `CREATE TABLE IF NOT EXISTS pos_partners (
+      id             SERIAL PRIMARY KEY,
+      org_id         INTEGER NOT NULL REFERENCES organisations(id) ON DELETE CASCADE,
+      name           VARCHAR(100) NOT NULL,
+      price_level_id INTEGER REFERENCES price_levels(id) ON DELETE SET NULL,
+      commission_pct NUMERIC(5,2) NOT NULL DEFAULT 0,
+      active         BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS pos_partner_payments (
+      id          SERIAL PRIMARY KEY,
+      partner_id  INTEGER NOT NULL REFERENCES pos_partners(id) ON DELETE CASCADE,
+      amount      NUMERIC(14,2) NOT NULL,
+      reference   VARCHAR(100),
+      paid_on     DATE NOT NULL,
+      recorded_by INTEGER REFERENCES users(id),
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0`,
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_partner_id INTEGER`,
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_order_no VARCHAR(60)`,
+    `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_commission NUMERIC(12,2) NOT NULL DEFAULT 0`,
     `CREATE INDEX IF NOT EXISTS idx_pos_returns_sale ON pos_returns(sale_id)`,
     `CREATE INDEX IF NOT EXISTS idx_pos_returns_pharmacy ON pos_returns(pharmacy_id, created_at DESC)`
 

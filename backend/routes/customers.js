@@ -1,6 +1,9 @@
 'use strict';
 const err = require('./_err');
 
+const CLASSES = ['retail', 'wholesale', 'insurance', 'staff'];
+const classOf = v => (CLASSES.includes(v) ? v : null);
+
 module.exports = function registerCustomersRoutes(app, { query, auth, validate, schemas }) {
 
   // GET /api/customers
@@ -9,7 +12,7 @@ module.exports = function registerCustomersRoutes(app, { query, auth, validate, 
     const { search } = req.query;
     try {
       let sql = `SELECT id,pharmacy_id,name,phone,email,notes,total_spent,credit_limit,
-                 visit_count AS order_count,created_at,updated_at
+                 visit_count AS order_count,customer_class,created_at,updated_at
                  FROM customers WHERE pharmacy_id=$1`;
       const params = [pharmacyId];
       if (search) { sql += ` AND (name ILIKE $2 OR phone ILIKE $2)`; params.push('%' + search + '%'); }
@@ -79,14 +82,15 @@ module.exports = function registerCustomersRoutes(app, { query, auth, validate, 
     const { pharmacyId } = req.user;
     const { name, phone, email, notes, credit_limit } = req.body;
     if (!name) return err(res, 400, 'VALIDATION_REQUIRED', 'Customer name is required', 'name');
+    const customerClass = classOf(req.body.customer_class) || 'retail';
     try {
       const existing = phone
         ? await query(`SELECT id FROM customers WHERE pharmacy_id=$1 AND phone=$2 LIMIT 1`, [pharmacyId, phone])
         : await query(`SELECT id FROM customers WHERE pharmacy_id=$1 AND name ILIKE $2 LIMIT 1`, [pharmacyId, name]);
       if (existing.rows.length) return err(res, 409, 'CONFLICT_CUSTOMER_EXISTS', 'Customer with this phone/name already exists', phone ? 'phone' : 'name');
       const r = await query(
-        `INSERT INTO customers (pharmacy_id,name,phone,email,notes,credit_limit,visit_count,total_spent) VALUES ($1,$2,$3,$4,$5,$6,0,0) RETURNING *`,
-        [pharmacyId, name.trim(), phone || null, email || null, notes || null, parseFloat(credit_limit || 0)]
+        `INSERT INTO customers (pharmacy_id,name,phone,email,notes,credit_limit,visit_count,total_spent,customer_class) VALUES ($1,$2,$3,$4,$5,$6,0,0,$7) RETURNING *`,
+        [pharmacyId, name.trim(), phone || null, email || null, notes || null, parseFloat(credit_limit || 0), customerClass]
       );
       res.json({ customer: r.rows[0], created: true });
     } catch (e) {
@@ -129,8 +133,8 @@ module.exports = function registerCustomersRoutes(app, { query, auth, validate, 
     if (!name) return err(res, 400, 'VALIDATION_REQUIRED', 'Customer name is required', 'name');
     try {
       const r = await query(
-        `UPDATE customers SET name=$1,phone=$2,email=$3,notes=$4,credit_limit=COALESCE($5,credit_limit),updated_at=NOW() WHERE id=$6 AND pharmacy_id=$7 RETURNING *`,
-        [name.trim(), phone || null, email || null, notes || null, credit_limit != null ? parseFloat(credit_limit) : null, req.params.id, pharmacyId]
+        `UPDATE customers SET name=$1,phone=$2,email=$3,notes=$4,credit_limit=COALESCE($5,credit_limit),customer_class=COALESCE($6,customer_class),updated_at=NOW() WHERE id=$7 AND pharmacy_id=$8 RETURNING *`,
+        [name.trim(), phone || null, email || null, notes || null, credit_limit != null ? parseFloat(credit_limit) : null, classOf(req.body.customer_class), req.params.id, pharmacyId]
       );
       if (!r.rows.length) return err(res, 404, 'NOT_FOUND_CUSTOMER', 'Customer not found', 'id');
       res.json({ customer: r.rows[0], updated: true });

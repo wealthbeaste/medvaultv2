@@ -7,14 +7,16 @@ const APPROVERS = ['owner', 'manager'];
 const WINDOW_HOURS = 24;
 const METHODS = ['cash', 'mtn_momo', 'airtel_money', 'card'];
 
+// The delivery fee is for the trip, so it is not refunded.
+const goodsPaid = sale => Number(sale.total_amount) - Number(sale.pos_delivery_fee || 0);
 // What one unit is worth back to the client: the price paid, less any
 // discount given on the whole sale.
 function refundFactor(sale, items) {
   const gross = items.reduce((s, i) => s + Number(i.total_price), 0);
-  return gross > 0 ? Number(sale.total_amount) / gross : 0;
+  return gross > 0 ? goodsPaid(sale) / gross : 0;
 }
 const canReturn = (sale, role) =>
-  APPROVERS.includes(role) && !sale.voided_at && sale.payment_method !== 'credit' &&
+  APPROVERS.includes(role) && !sale.voided_at && !['credit', 'partner'].includes(sale.payment_method) &&
   Date.now() - new Date(sale.created_at).getTime() <= WINDOW_HOURS * 3600 * 1000;
 
 module.exports = function registerReturnRoutes(app, { query, pool, auth, audit }) {
@@ -39,6 +41,7 @@ module.exports = function registerReturnRoutes(app, { query, pool, auth, audit }
       if (!sale) { await client.query('ROLLBACK'); return err(res, 404, 'NOT_FOUND', 'Sale not found'); }
       if (sale.voided_at) return await fail('ALREADY_VOIDED', 'This sale was cancelled');
       if (sale.payment_method === 'credit') return await fail('CREDIT_SALE', 'This was a credit sale. Adjust it in the credit book.');
+      if (sale.payment_method === 'partner') return await fail('PARTNER_SALE', 'This is a partner order. Settle it with the partner.');
       if (!canReturn(sale, role)) return await fail('TOO_LATE', `Returns are only allowed within ${WINDOW_HOURS} hours of the sale`);
 
       const saleItems = (await client.query(`SELECT * FROM sale_items WHERE sale_id=$1`, [saleId])).rows;
@@ -58,7 +61,7 @@ module.exports = function registerReturnRoutes(app, { query, pool, auth, audit }
         lines.push({ item, qty, restock: w.restock === true && !!item.drug_id, amount: Math.round(Number(item.total_price) / item.quantity * qty * factor) });
       }
       const everything = saleItems.every(i => before(i.id).qty + (lines.find(l => l.item.id === i.id)?.qty || 0) >= i.quantity);
-      const left = Math.max(0, Number(sale.total_amount) - refunded);
+      const left = Math.max(0, goodsPaid(sale) - refunded);
       const total = everything ? left : Math.min(left, lines.reduce((s, l) => s + l.amount, 0));
 
       const ret = (await client.query(
