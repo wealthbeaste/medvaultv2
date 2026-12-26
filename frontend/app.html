@@ -2160,13 +2160,12 @@ Or open: https://app.medvault.ug</div>
   <div id="supTabBar" style="display:flex;gap:4px;margin-bottom:24px;background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:5px;width:fit-content">
     <button class="sup-tab active" onclick="supTab('marketplace',this)" style="padding:8px 18px;border-radius:9px;border:none;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;background:var(--accent);color:#000;transition:all 0.2s">🏭 Marketplace</button>
     <button class="sup-tab" onclick="supTab('orders',this)" style="padding:8px 18px;border-radius:9px;border:none;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;background:transparent;color:var(--muted);transition:all 0.2s">📦 Order Tracking</button>
-    <button class="sup-tab" onclick="supTab('markup',this)" style="padding:8px 18px;border-radius:9px;border:none;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;background:transparent;color:var(--muted);transition:all 0.2s">💹 Markup</button>
   </div>
 
   <!-- ─── MARKETPLACE TAB ─── -->
   <div id="supPane-marketplace">
     <!-- Stats row -->
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px">
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:22px">
       <div class="stat-card" style="padding:18px 20px">
         <div class="si" style="background:rgba(0,212,170,0.12);margin-bottom:10px">🏭</div>
         <div id="mktSupplierCount" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px">—</div>
@@ -2177,22 +2176,12 @@ Or open: https://app.medvault.ug</div>
         <div id="mktProductCount" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px">—</div>
         <div style="font-size:12px;color:var(--muted);margin-top:3px">Drug Products</div>
       </div>
-      <div class="stat-card" style="padding:18px 20px">
-        <div class="si" style="background:rgba(245,158,11,0.12);margin-bottom:10px">📉</div>
-        <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px">15–30%</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:3px">Avg. Savings</div>
-      </div>
-      <div class="stat-card" style="padding:18px 20px">
-        <div class="si" style="background:rgba(16,185,129,0.12);margin-bottom:10px">🚚</div>
-        <div style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px">2–3 days</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:3px">Delivery to Kampala</div>
-      </div>
     </div>
 
     <!-- Info bar -->
     <div style="background:rgba(0,212,170,0.06);border:1px solid rgba(0,212,170,0.18);border-radius:10px;padding:12px 16px;margin-bottom:20px;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:10px">
       <span style="font-size:18px">💡</span>
-      <span><strong style="color:var(--text)">How it works:</strong> MedVault negotiates bulk deals with verified suppliers. You order through MedVault, save 15–30% per drug, and we take a small 3–8% commission.</span>
+      <span><strong style="color:var(--text)">How it works:</strong> Order from products that approved suppliers list on MedVault, at the prices shown. Suppliers pay MedVault a commission on delivered orders.</span>
     </div>
 
     <!-- Smart Reorder Suggestions -->
@@ -2273,18 +2262,6 @@ Or open: https://app.medvault.ug</div>
         <thead><tr><th>Order ID</th><th>Supplier</th><th>Items</th><th>Total</th><th>Date</th><th>Expected</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody id="supOrderTableBody"></tbody>
       </table>
-    </div>
-  </div>
-
-  <!-- ─── MARKUP TAB ─── -->
-  <div id="supPane-markup" style="display:none">
-    <div style="background:rgba(0,212,170,0.06);border:1px solid rgba(0,212,170,0.18);border-radius:10px;padding:12px 16px;margin-bottom:20px;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:10px">
-      <span style="font-size:18px">✅</span>
-      <span>MedVault negotiated these prices for your network. You <strong style="color:var(--text)">buy at Cost Price</strong>, sell at <strong style="color:var(--text)">Selling Price</strong>. The <strong style="color:var(--accent)">margin</strong> is your profit per unit.</span>
-    </div>
-    <div class="card">
-      <div class="card-head"><div class="card-title" style="font-family:'Syne',sans-serif;font-weight:700;font-size:15px">💹 Your Markup on Current Stock</div></div>
-      <div id="supMarkupList" style="padding:8px 0"></div>
     </div>
   </div>
 
@@ -9407,15 +9384,6 @@ boot = async function(data) {
 // MV_SUPPLIERS loaded live from API — see loadSuppliersPage()
 let MV_SUPPLIERS = [];
 
-const MV_MARKUP = [
-  {name:'Paracetamol 500mg',supplier:'Cipla Quality',cost:350,sell:500,margin:43},
-  {name:'Coartem (AL) 6-tabs',supplier:'Novartis EA',cost:8500,sell:12000,margin:41},
-  {name:'Amoxicillin 250mg',supplier:'Cipla Quality',cost:2400,sell:3500,margin:46},
-  {name:'ORS Sachets 1L',supplier:'Abacus Pharma',cost:500,sell:800,margin:60},
-  {name:'Vitamin C 500mg',supplier:'Agro Medical',cost:600,sell:1000,margin:67},
-  {name:'Ciprofloxacin 500mg',supplier:'Cipla Quality',cost:2800,sell:4500,margin:61},
-];
-
 // Status progression definitions
 const SUP_ORDER_STATUSES = ['pending','confirmed','processing','shipped','delivered'];
 const SUP_STATUS_COLORS = {
@@ -9462,7 +9430,7 @@ function saveSupOrders() { /* no-op: orders now live in the database */ }
 
 // ── TABS ──────────────────────────────────────────────────────
 function supTab(tab, el) {
-  ['marketplace','orders','markup'].forEach(t => {
+  ['marketplace','orders'].forEach(t => {
     const pane = document.getElementById('supPane-'+t);
     if (pane) pane.style.display = t===tab ? '' : 'none';
   });
@@ -9473,7 +9441,6 @@ function supTab(tab, el) {
   if (el) { el.style.background = 'var(--accent)'; el.style.color = '#000'; }
   if (tab === 'orders')      loadMktOrders();
   if (tab === 'marketplace') { renderSupplierCards(); loadReorderSuggestions(); }
-  if (tab === 'markup')      renderSupMarkup();
 }
 
 async function loadSuppliersPage() {
@@ -9928,27 +9895,6 @@ function renderBrandGrid() {
       if (body.scrollTop + body.clientHeight > body.scrollHeight - 200) loadMoreBrands();
     });
   }
-}
-
-// ── MARKUP ────────────────────────────────────────────────────
-function renderSupMarkup() {
-  const el = document.getElementById('supMarkupList');
-  if (!el) return;
-  el.innerHTML = MV_MARKUP.map(m => {
-    const cls = m.margin>=60 ? 'var(--accent)' : m.margin>=40 ? 'var(--success)' : 'var(--warn)';
-    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid var(--border)">
-      <div>
-        <div style="font-size:13px;font-weight:500">${m.name}</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:2px">via ${m.supplier}</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:12px">
-        <span style="font-size:12px;color:var(--muted);text-decoration:line-through">UGX ${m.cost.toLocaleString()}</span>
-        <span style="color:var(--muted);font-size:12px">→</span>
-        <span style="font-size:14px;font-weight:700;color:var(--accent)">UGX ${m.sell.toLocaleString()}</span>
-        <span style="font-size:11px;font-weight:700;padding:2px 9px;border-radius:5px;background:${cls}18;color:${cls}">+${m.margin}%</span>
-      </div>
-    </div>`;
-  }).join('');
 }
 
 // ── ORDER TRACKING ────────────────────────────────────────────
