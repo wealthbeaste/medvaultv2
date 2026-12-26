@@ -2235,7 +2235,7 @@ async function runMigrations() {
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS amount_tendered NUMERIC(14,2)`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS change_given NUMERIC(14,2)`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS payment_reference VARCHAR(40)`,
-    `CREATE TABLE IF NOT EXISTS sale_returns (
+    `CREATE TABLE IF NOT EXISTS pos_returns (
       id            SERIAL PRIMARY KEY,
       pharmacy_id   INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
       sale_id       INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
@@ -2245,9 +2245,9 @@ async function runMigrations() {
       refund_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
       created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
-    `CREATE TABLE IF NOT EXISTS sale_return_items (
+    `CREATE TABLE IF NOT EXISTS pos_return_items (
       id           SERIAL PRIMARY KEY,
-      return_id    INTEGER NOT NULL REFERENCES sale_returns(id) ON DELETE CASCADE,
+      return_id    INTEGER NOT NULL REFERENCES pos_returns(id) ON DELETE CASCADE,
       sale_item_id INTEGER NOT NULL,
       drug_id      INTEGER,
       drug_name    TEXT,
@@ -2255,8 +2255,8 @@ async function runMigrations() {
       amount       NUMERIC(12,2) NOT NULL DEFAULT 0,
       restocked    BOOLEAN NOT NULL DEFAULT FALSE
     )`,
-    `CREATE INDEX IF NOT EXISTS idx_sale_returns_sale ON sale_returns(sale_id)`,
-    `CREATE INDEX IF NOT EXISTS idx_sale_returns_pharmacy ON sale_returns(pharmacy_id, created_at DESC)`
+    `CREATE INDEX IF NOT EXISTS idx_pos_returns_sale ON pos_returns(sale_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_pos_returns_pharmacy ON pos_returns(pharmacy_id, created_at DESC)`
 
   ];
 

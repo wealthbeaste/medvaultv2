@@ -44,9 +44,9 @@ module.exports = function registerReturnRoutes(app, { query, pool, auth, audit }
       const saleItems = (await client.query(`SELECT * FROM sale_items WHERE sale_id=$1`, [saleId])).rows;
       const earlier = (await client.query(
         `SELECT i.sale_item_id, SUM(i.quantity)::int AS qty, SUM(CASE WHEN i.restocked THEN i.quantity ELSE 0 END)::int AS restocked
-           FROM sale_return_items i JOIN sale_returns r ON r.id=i.return_id WHERE r.sale_id=$1 GROUP BY i.sale_item_id`, [saleId])).rows;
+           FROM pos_return_items i JOIN pos_returns r ON r.id=i.return_id WHERE r.sale_id=$1 GROUP BY i.sale_item_id`, [saleId])).rows;
       const before = id => earlier.find(e => e.sale_item_id === id) || { qty: 0, restocked: 0 };
-      const refunded = Number((await client.query(`SELECT COALESCE(SUM(refund_amount),0) AS t FROM sale_returns WHERE sale_id=$1`, [saleId])).rows[0].t);
+      const refunded = Number((await client.query(`SELECT COALESCE(SUM(refund_amount),0) AS t FROM pos_returns WHERE sale_id=$1`, [saleId])).rows[0].t);
       const factor = refundFactor(sale, saleItems);
 
       const lines = [];
@@ -62,13 +62,13 @@ module.exports = function registerReturnRoutes(app, { query, pool, auth, audit }
       const total = everything ? left : Math.min(left, lines.reduce((s, l) => s + l.amount, 0));
 
       const ret = (await client.query(
-        `INSERT INTO sale_returns (pharmacy_id,sale_id,user_id,reason,refund_method,refund_amount)
+        `INSERT INTO pos_returns (pharmacy_id,sale_id,user_id,reason,refund_method,refund_amount)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
         [pharmacyId, saleId, userId, String(reason).trim().slice(0, 300), refund_method, total])).rows[0];
 
       for (const l of lines) {
         await client.query(
-          `INSERT INTO sale_return_items (return_id,sale_item_id,drug_id,drug_name,quantity,amount,restocked)
+          `INSERT INTO pos_return_items (return_id,sale_item_id,drug_id,drug_name,quantity,amount,restocked)
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
           [ret.id, l.item.id, l.item.drug_id, l.item.drug_name, l.qty, l.amount, l.restock]);
         if (!l.restock) continue;
@@ -124,7 +124,7 @@ module.exports = function registerReturnRoutes(app, { query, pool, auth, audit }
       const r = (await query(
         `SELECT COUNT(*)::int AS count, COALESCE(SUM(refund_amount),0) AS refunded,
                 COALESCE(SUM(refund_amount) FILTER (WHERE refund_method='cash'),0) AS cash
-           FROM sale_returns WHERE pharmacy_id=$1 AND created_at >= ${from}`, params)).rows[0];
+           FROM pos_returns WHERE pharmacy_id=$1 AND created_at >= ${from}`, params)).rows[0];
       res.json({ cash_sales: Number(s.cash), cash_refunds: Number(r.cash), returns: r.count, refunded: Number(r.refunded) });
     } catch (e) {
       return err(res, 500, 'SERVER_ERROR', e.message);

@@ -15,7 +15,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
                  +
                  COALESCE((SELECT SUM(total_amount) FROM bar_orders WHERE pharmacy_id=$1 AND status='paid' AND DATE(closed_at)=CURRENT_DATE),0)
                  -
-                 COALESCE((SELECT SUM(refund_amount) FROM sale_returns WHERE pharmacy_id=$1 AND DATE(created_at)=CURRENT_DATE),0)
+                 COALESCE((SELECT SUM(refund_amount) FROM pos_returns WHERE pharmacy_id=$1 AND DATE(created_at)=CURRENT_DATE),0)
                  as rev`, [pharmacyId]),
         query(`SELECT
                  (SELECT COUNT(*) FROM sales WHERE pharmacy_id=$1 AND voided_at IS NULL AND DATE(created_at)=CURRENT_DATE)
@@ -31,7 +31,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
                  SELECT DATE(closed_at) as day, total_amount as revenue FROM bar_orders
                  WHERE pharmacy_id=$1 AND status='paid' AND closed_at>=CURRENT_DATE-INTERVAL '6 days'
                  UNION ALL
-                 SELECT DATE(created_at) as day, -refund_amount as revenue FROM sale_returns
+                 SELECT DATE(created_at) as day, -refund_amount as revenue FROM pos_returns
                  WHERE pharmacy_id=$1 AND created_at>=CURRENT_DATE-INTERVAL '6 days'
                ) combined GROUP BY day ORDER BY day`, [pharmacyId]),
         query(`SELECT id,customer_name,total_amount,payment_method,created_at FROM (
@@ -216,7 +216,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
         query(`SELECT COUNT(*) as transaction_count,COALESCE(SUM(total_amount),0) as gross_revenue,COALESCE(SUM(discount_amount),0) as total_discounts,COALESCE(SUM(total_amount-discount_amount),0) as net_revenue,SUM(CASE WHEN payment_method='momo' THEN total_amount ELSE 0 END) as momo_revenue,SUM(CASE WHEN payment_method='cash' THEN total_amount ELSE 0 END) as cash_revenue FROM sales WHERE pharmacy_id=$1 AND voided_at IS NULL AND EXTRACT(MONTH FROM created_at)=$2 AND EXTRACT(YEAR FROM created_at)=$3`, [pharmacyId, m, y]),
         query(`SELECT DATE(created_at) as day,SUM(total_amount) as revenue,COUNT(*) as txns FROM sales WHERE pharmacy_id=$1 AND voided_at IS NULL AND EXTRACT(MONTH FROM created_at)=$2 AND EXTRACT(YEAR FROM created_at)=$3 GROUP BY DATE(created_at) ORDER BY day`, [pharmacyId, m, y]),
         query(`SELECT si.drug_name,SUM(si.quantity) as units,SUM(si.total_price) as revenue FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.pharmacy_id=$1 AND EXTRACT(MONTH FROM s.created_at)=$2 AND EXTRACT(YEAR FROM s.created_at)=$3 GROUP BY si.drug_name ORDER BY revenue DESC LIMIT 10`, [pharmacyId, m, y]),
-        query(`SELECT DATE(created_at) as day, refund_method, refund_amount FROM sale_returns WHERE pharmacy_id=$1 AND EXTRACT(MONTH FROM created_at)=$2 AND EXTRACT(YEAR FROM created_at)=$3`, [pharmacyId, m, y]),
+        query(`SELECT DATE(created_at) as day, refund_method, refund_amount FROM pos_returns WHERE pharmacy_id=$1 AND EXTRACT(MONTH FROM created_at)=$2 AND EXTRACT(YEAR FROM created_at)=$3`, [pharmacyId, m, y]),
       ]);
       // Take refunds off the totals, on the day the money was given back.
       const sum = rows => rows.reduce((t, x) => t + Number(x.refund_amount), 0);
@@ -255,7 +255,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
         query(`SELECT u.name AS staff_name,COUNT(s.id) AS sales,COALESCE(SUM(s.total_amount),0) AS revenue FROM sales s LEFT JOIN users u ON u.id=s.user_id WHERE s.pharmacy_id=$1 AND s.voided_at IS NULL AND DATE(s.created_at)=$2 GROUP BY u.name ORDER BY revenue DESC`, [pharmacyId, date]),
         query(`SELECT COUNT(*) AS cnt FROM drugs WHERE pharmacy_id=$1 AND quantity<=threshold`, [pharmacyId]),
         query(`SELECT COUNT(*) AS cnt FROM drugs WHERE pharmacy_id=$1 AND expiry_date IS NOT NULL AND expiry_date<=CURRENT_DATE+INTERVAL '30 days' AND quantity>0`, [pharmacyId]),
-        query(`SELECT refund_method,COUNT(*)::int AS count,COALESCE(SUM(refund_amount),0) AS total FROM sale_returns WHERE pharmacy_id=$1 AND DATE(created_at)=$2 GROUP BY refund_method`, [pharmacyId, date]),
+        query(`SELECT refund_method,COUNT(*)::int AS count,COALESCE(SUM(refund_amount),0) AS total FROM pos_returns WHERE pharmacy_id=$1 AND DATE(created_at)=$2 GROUP BY refund_method`, [pharmacyId, date]),
       ]);
       const summary = salesRes.rows[0];
       summary.returns_count = returnRes.rows.reduce((t, x) => t + x.count, 0);
