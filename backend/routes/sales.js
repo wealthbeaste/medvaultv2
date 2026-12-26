@@ -18,7 +18,7 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       const voidClause = includeVoided ? '' : 'AND s.voided_at IS NULL';
       const [rows, countRes] = await Promise.all([
         query(
-          `SELECT s.*, (SELECT COALESCE(json_agg(json_build_object('amount', r.refund_amount, 'at', r.created_at)), '[]'::json) FROM sale_returns r WHERE r.sale_id = s.id) AS refunds,json_agg(json_build_object('drug_name',si.drug_name,'quantity',si.quantity,'unit_price',si.unit_price,'total_price',si.total_price,'tax_type',si.tax_type,'tax_amount',si.tax_amount,'unit_label',si.unit_label,'manual_addon_amount',si.manual_addon_amount,'manual_addon_reason',si.manual_addon_reason)) as items
+          `SELECT s.*, (SELECT COALESCE(json_agg(json_build_object('amount', r.refund_amount, 'at', r.created_at)), '[]'::json) FROM pos_returns r WHERE r.sale_id = s.id) AS refunds,json_agg(json_build_object('drug_name',si.drug_name,'quantity',si.quantity,'unit_price',si.unit_price,'total_price',si.total_price,'tax_type',si.tax_type,'tax_amount',si.tax_amount,'unit_label',si.unit_label,'manual_addon_amount',si.manual_addon_amount,'manual_addon_reason',si.manual_addon_reason)) as items
            FROM sales s LEFT JOIN sale_items si ON si.sale_id=s.id
            WHERE s.pharmacy_id=$1 ${voidClause} GROUP BY s.id ORDER BY s.created_at DESC LIMIT $2 OFFSET $3`,
           [pharmacyId, limit, offset]
@@ -410,7 +410,7 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       const before = saleRes.rows[0];
       if (before.voided_at) { await client.query('ROLLBACK'); return err(res, 400, 'ALREADY_VOIDED', 'Sale already voided'); }
       // Voiding after a return would put the returned stock back twice.
-      const returned = await client.query(`SELECT 1 FROM sale_returns WHERE sale_id=$1 LIMIT 1`, [before.id]);
+      const returned = await client.query(`SELECT 1 FROM pos_returns WHERE sale_id=$1 LIMIT 1`, [before.id]);
       if (returned.rows.length) { await client.query('ROLLBACK'); return err(res, 400, 'HAS_RETURNS', 'This sale has returns, so it cannot be voided'); }
 
       const updRes = await client.query(
@@ -495,10 +495,10 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
           WHERE p.sale_id = $1 AND p.pharmacy_id = $2`, [id, pharmacyId]) || [])[0];
       const returns = await optional(
         `SELECT r.refund_amount, r.refund_method, r.reason, r.created_at, u.name AS approved_by
-           FROM sale_returns r LEFT JOIN users u ON u.id = r.user_id WHERE r.sale_id = $1 AND r.pharmacy_id = $2 ORDER BY r.id`, [id, pharmacyId]) || [];
+           FROM pos_returns r LEFT JOIN users u ON u.id = r.user_id WHERE r.sale_id = $1 AND r.pharmacy_id = $2 ORDER BY r.id`, [id, pharmacyId]) || [];
       const back = await optional(
-        `SELECT i.sale_item_id, SUM(i.quantity)::int AS qty FROM sale_return_items i
-           JOIN sale_returns r ON r.id = i.return_id WHERE r.sale_id = $1 GROUP BY i.sale_item_id`, [id]) || [];
+        `SELECT i.sale_item_id, SUM(i.quantity)::int AS qty FROM pos_return_items i
+           JOIN pos_returns r ON r.id = i.return_id WHERE r.sale_id = $1 GROUP BY i.sale_item_id`, [id]) || [];
       const factor = refundFactor(s, items);
       res.json({
         returns,

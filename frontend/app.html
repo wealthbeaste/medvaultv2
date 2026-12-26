@@ -6177,9 +6177,10 @@ async function toggleSaleDetails(row, id) {
   if (next && next.classList.contains('sale-details')) { next.remove(); return; }
   const tr = document.createElement('tr');
   tr.className = 'sale-details';
-  tr.innerHTML = '<td colspan="4" style="font-size:12px;line-height:1.7;background:var(--s2)">Loading…</td>';
+  // The table can be wider than a phone, so keep this panel on screen.
+  tr.innerHTML = '<td colspan="4" style="font-size:12px;line-height:1.7;background:var(--s2)"><div style="position:sticky;left:0;box-sizing:border-box;max-width:calc(100vw - 80px);white-space:normal">Loading…</div></td>';
   row.after(tr);
-  const cell = tr.firstChild;
+  const cell = tr.firstChild.firstChild;
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   try {
     const res = await fetch(`${MedVaultOffline.API_BASE}/api/sales/${id}/details`, { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('mv_token') } });
