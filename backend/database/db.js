@@ -2275,6 +2275,19 @@ async function runMigrations() {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
     `ALTER TABLE customers ADD COLUMN IF NOT EXISTS pos_details JSONB`,
+    `ALTER TABLE marketplace_orders ADD COLUMN IF NOT EXISTS pos_commission_rate NUMERIC(5,2)`,
+    // One line per delivered marketplace order: what the supplier owes.
+    `CREATE TABLE IF NOT EXISTS pos_commissions (
+      order_id     INTEGER PRIMARY KEY REFERENCES marketplace_orders(id) ON DELETE RESTRICT,
+      supplier_id  INTEGER NOT NULL,
+      order_amount NUMERIC(12,2) NOT NULL,
+      rate         NUMERIC(5,2) NOT NULL,
+      amount       NUMERIC(12,2) NOT NULL,
+      paid_at      TIMESTAMPTZ,
+      paid_ref     VARCHAR(100),
+      paid_by      INTEGER,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_partner_id INTEGER`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_order_no VARCHAR(60)`,
