@@ -1365,6 +1365,7 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
     <div class="nav-item" id="navPurchaseOrders" onclick="go('purchase-orders',this)"><span class="nav-icon">🛍️</span>Purchase Orders</div>
     <div class="nav-item" id="navStockCount" onclick="go('stock-count',this)"><span class="nav-icon">📝</span>Count &amp; Approve</div>
     <div class="nav-item" id="navPartners" onclick="go('partners',this)"><span class="nav-icon">🤝</span>Partner Accounts</div>
+    <div class="nav-item" id="navStaffReport" onclick="go('staff-report',this)"><span class="nav-icon">🏆</span>Staff Performance</div>
     <div class="nav-item" id="navWarehouse" onclick="go('warehouse',this)"><span class="nav-icon">🏭</span>Warehouse Count</div>
     <div class="nav-item" id="navLoyalty" onclick="go('loyalty',this)"><span class="nav-icon">⭐</span>Loyalty Programme</div>
     <div class="nav-item" id="navMargins" onclick="go('margins',this)"><span class="nav-icon">📈</span>Margin Report</div>
@@ -3315,6 +3316,7 @@ Or open: https://app.medvault.ug</div>
   ════════════════════════════════════════════════════════════ -->
   <div class="page" id="page-stock-count"><div id="scRoot"></div></div>
   <div class="page" id="page-partners"><div id="ptRoot"></div></div>
+  <div class="page" id="page-staff-report"><div id="stRoot"></div></div>
 
   <div class="page" id="page-warehouse">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
@@ -4737,6 +4739,7 @@ function canSee(page) {
     'purchasing':      ['owner','manager'],
     warehouse:         ['owner','manager','pharmacist'],
     'partners':        ['owner','manager'],
+    'staff-report':    ['owner','manager'],
     'stock-count':     ['owner','manager','pharmacist','inventory_manager','cashier','dispensor','staff'],
     'grn':             ['owner','manager','pharmacist'],
     'ap-ledger':       ['owner','manager'],
@@ -4769,7 +4772,7 @@ function canSee(page) {
     return plan === 'enterprise' || role === 'super_admin';
   }
   // NGO/Screening-only plan: hide pharmacy operations, keep clinical/reporting tools
-  const ngoHidden = ['partners','inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
+  const ngoHidden = ['partners','staff-report','inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
   if (plan === 'ngo_screening' && ngoHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4777,7 +4780,7 @@ function canSee(page) {
   // module + shared tools (dashboard, staff, offline-settings) visible.
   // Mirrors the ngoHidden carve-out above but keyed off business_type
   // (set per-org, independent of plan/billing) rather than plan.
-  const barOnlyHidden = ['partners','inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
+  const barOnlyHidden = ['partners','staff-report','inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
   if (getBusinessType() === 'bar' && barOnlyHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4829,6 +4832,7 @@ function applyRoleUI() {
     warehouse:'navWarehouse',
     'stock-count':'navStockCount',
     'partners':'navPartners',
+    'staff-report':'navStaffReport',
     'grn':'navGRN',
   'loyalty':'navLoyalty',
   'margins':'navMargins',
@@ -5431,6 +5435,7 @@ function refreshNotifs() {
 // NAVIGATION
 // ═══════════════════════════════════════════════════════════
 const pageMeta = {
+  'staff-report': {t:'🏆 Staff Performance', s:'Sales, profit and customers served'},
   'partners': {t:'🤝 Partner Accounts', s:'Agreed prices, statements and payments'},
   'stock-count': {t:'📝 Count & Approve', s:'Staff count, manager accepts'},
   dashboard:         {t:'Good morning 👋',           s:new Date().toLocaleDateString('en-UG',{weekday:'long',day:'numeric',month:'long'})},
@@ -6629,6 +6634,7 @@ async function submitAddCustomer() {
   try {
     const customer_class = document.getElementById('custClass').value;
     const record = { name, phone, email, notes, credit_limit, customer_class };
+    if (window.customerDetails) record.pos_details = customerDetails();
     if (!token || !MedVaultOffline.isOnline()) {
       if (editingCustomerId) { showToast('Connect to the internet to edit a customer', 'warn'); return; }
       const saved = { id: 'offline_cust_' + Date.now(), ...record, _offline: true, created_at: new Date().toISOString() };
@@ -8104,6 +8110,7 @@ go = function(page, el) {
   if (page === 'warehouse')       loadWarehousePage();
   if (page === 'stock-count')     loadStockCountPage();
   if (page === 'partners')        loadPartnersPage();
+  if (page === 'staff-report')    loadStaffReport();
   if (page === 'sales' && window.loadPricing) loadPricing();
 };
 
@@ -15092,6 +15099,8 @@ async function submitNewPrescription() {
 </script>
 <script src="/js/stock-count.js?v=3"></script>
 <script src="/js/partners.js?v=2"></script>
-<script src="/js/saleflow.js?v=1"></script>
+<script src="/js/saleflow.js?v=2"></script>
+<script src="/js/customercard.js?v=1"></script>
+<script src="/js/staffreport.js?v=1"></script>
 </body>
 </html>

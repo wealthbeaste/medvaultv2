@@ -100,7 +100,8 @@
     $('sfChip').style.display = partner || name ? 'flex' : 'none';
     $('sfEditBtn').style.display = !partner && picked && picked.id ? '' : 'none';
     $('sfName').textContent = partner ? partner.name + ' clients' : name;
-    $('sfMeta').textContent = partner ? 'Partner pays later' : phone;
+    const address = picked?.pos_details?.delivery_address;
+    $('sfMeta').textContent = partner ? 'Partner pays later' : [phone, address && 'Deliver to: ' + address].filter(Boolean).join(' · ');
     if (!partner) return;
     // Owner and manager can see what the partner owes.
     try {
@@ -143,24 +144,9 @@
     draw(); custSheet.open(); $('sfCustQ').focus();
   }
   function editCustomer() {
-    const c = picked;
-    custSheet.title('Edit customer');
-    custSheet.body.innerHTML = `<label class="sf-lbl">Name</label><input class="sf-input" id="sfEName" value="${esc(c.name)}">
-      <label class="sf-lbl">Phone</label><input class="sf-input" id="sfEPhone" value="${esc(c.phone || '')}">
-      <label class="sf-lbl">Class</label><select class="sf-input" id="sfEClass">${Object.entries(CUSTOMER_CLASSES).map(([k, v]) => `<option value="${k}" ${k === (c.customer_class || 'retail') ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      <button type="button" class="sf-btn sf-main" id="sfESave">Save</button>`;
-    $('sfESave').onclick = async () => {
-      const body = { name: $('sfEName').value.trim(), phone: $('sfEPhone').value.trim(), email: c.email, notes: c.notes, customer_class: $('sfEClass').value };
-      if (!body.name) return showToast('Name is required', 'warn');
-      try {
-        const res = await fetch(MedVaultOffline.API_BASE + '/api/customers/' + c.id, { method: 'PUT',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + localStorage.getItem('mv_token') }, body: JSON.stringify(body) });
-        if (!res.ok) throw new Error();
-        await MedVaultOffline.pullFromServer(localStorage.getItem('mv_token'));
-        showToast('✅ Customer saved'); choose({ ...c, ...body });
-      } catch (e) { showToast('❌ Not saved. Editing needs internet.', 'warn'); }
-    };
-    custSheet.open();
+    if (!MedVaultOffline.isOnline()) return showToast('Editing a customer needs internet', 'warn');
+    window.editCustomer(picked);
+    _custForSale = true;   // come back to this sale after saving
   }
 
   // ── Products ─────────────────────────────────────────────

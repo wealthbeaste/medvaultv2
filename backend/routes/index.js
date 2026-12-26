@@ -23,6 +23,7 @@ module.exports = function registerRoutes(app) {
   require('./sales')(app, deps);
   require('./returns')(app, deps); // customer returns and refunds
   require('./partners')(app, deps); // partner accounts and agreed prices
+  require('./staff-report')(app, deps); // staff performance
   require('./orders')(app, deps);
   require('./customers')(app, deps);
   require('./org')(app, deps);          // branches + transfers + staff
