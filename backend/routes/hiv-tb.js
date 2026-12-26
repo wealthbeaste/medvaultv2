@@ -1,4 +1,5 @@
 'use strict';
+const { ymd } = require('../core/localdate');
 const err = require('./_err');
 
 // ============================================================
@@ -164,7 +165,7 @@ module.exports = function registerHivTbRoutes(app, { query, auth, can, audit }) 
         `INSERT INTO tb_screenings (org_id, pharmacy_id, patient_id, consultation_id, screening_date, symptoms,
            presumptive_tb, referred_for_test, test_result, treatment_started, notes, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-        [orgId, pharmacyId, b.patient_id, b.consultation_id || null, b.screening_date || new Date().toISOString().slice(0, 10),
+        [orgId, pharmacyId, b.patient_id, b.consultation_id || null, b.screening_date || ymd(),
          JSON.stringify(b.symptoms || []), !!b.presumptive_tb, !!b.referred_for_test, b.test_result || null,
          !!b.treatment_started, b.notes || null, userId || null]
       );

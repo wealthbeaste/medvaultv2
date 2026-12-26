@@ -1,3 +1,4 @@
+const { ymd } = require('../core/localdate');
 const err = require('./_err');
 // ============================================================
 // SICKLE CELL SCREENING — paid add-on module
@@ -35,7 +36,7 @@ module.exports = function registerSicklecellRoutes(app, { query, auth, can, audi
            follow_up_date, notes, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
         [orgId, pharmacyId, b.patient_id, b.screening_type || 'community',
-         b.screening_date || new Date().toISOString().slice(0, 10), b.test_method || null,
+         b.screening_date || ymd(), b.test_method || null,
          b.genotype_result || null, !!b.symptomatic, b.family_history || null, !!b.counseling_given,
          !!b.referred_for_management, b.referral_facility || null, b.follow_up_date || null,
          b.notes || null, userId || null]

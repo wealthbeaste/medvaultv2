@@ -1,4 +1,5 @@
 'use strict';
+const { ymd, shifted } = require('../core/localdate');
 const err = require('./_err');
 
 module.exports = function registerReportsRoutes(app, { query, pool, auth, can, audit }) {
@@ -55,7 +56,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   // GET /api/variance/daily
   app.get('/api/variance/daily', auth, async (req, res) => {
     const { pharmacyId } = req.user;
-    const date = req.query.date || new Date().toISOString().split('T')[0];
+    const date = req.query.date || ymd();
     try {
       const sold = await query(
         `SELECT si.drug_id,si.drug_name,SUM(si.quantity) as units_sold FROM sale_items si
@@ -122,8 +123,8 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   // GET /api/nda/report
   app.get('/api/nda/report', auth, async (req, res) => {
     const { pharmacyId } = req.user;
-    const from = req.query.from || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const to   = req.query.to   || new Date().toISOString().split('T')[0];
+    const from = req.query.from || ymd(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const to   = req.query.to   || ymd();
     try {
       const [pharma, rxSales, stock, expiring] = await Promise.all([
         query(`SELECT p.*,o.name as org_name FROM pharmacies p JOIN organisations o ON o.id=p.organisation_id WHERE p.id=$1`, [pharmacyId]),
@@ -176,7 +177,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   app.get('/api/forecast', auth, async (req, res) => {
     const { pharmacyId } = req.user;
     try {
-      const month = new Date().getMonth() + 1;
+      const month = shifted().getUTCMonth() + 1;
       const upcomingSeason =
         month >= 1 && month <= 2  ? { name: 'Long Rains',  start: 'March',   weeks: Math.round((new Date(new Date().getFullYear(), 2, 1) - new Date()) / 604800000) } :
         month >= 3 && month <= 5  ? { name: 'Long Rains',  start: 'ongoing', weeks: 0 } :
@@ -207,8 +208,8 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   // GET /api/tax/summary
   app.get('/api/tax/summary', auth, async (req, res) => {
     const { pharmacyId } = req.user;
-    const m = parseInt(req.query.month) || new Date().getMonth() + 1;
-    const y = parseInt(req.query.year)  || new Date().getFullYear();
+    const m = parseInt(req.query.month) || shifted().getUTCMonth() + 1;
+    const y = parseInt(req.query.year)  || shifted().getUTCFullYear();
     try {
       const [pharma, sales, daily, drugs, returns] = await Promise.all([
         query(`SELECT p.*,o.name as org_name FROM pharmacies p JOIN organisations o ON o.id=p.organisation_id WHERE p.id=$1`, [pharmacyId]),
@@ -245,7 +246,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   // GET /api/reports/daily-summary
   app.get('/api/reports/daily-summary', auth, can('reports:nda'), async (req, res) => {
     const { pharmacyId } = req.user;
-    const date = req.query.date || new Date().toISOString().slice(0, 10);
+    const date = req.query.date || ymd();
     try {
       const [salesRes, topDrugsRes, paymentRes, staffRes, lowStockRes, expRes, returnRes] = await Promise.all([
         query(`SELECT COUNT(*) AS sale_count,COALESCE(SUM(total_amount),0) AS revenue,COALESCE(SUM(discount_amount),0) AS total_discounts,COALESCE(AVG(total_amount),0) AS avg_basket FROM sales WHERE pharmacy_id=$1 AND voided_at IS NULL AND DATE(created_at)=$2`, [pharmacyId, date]),
@@ -267,7 +268,7 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
       }
 
       // Fire-and-forget snapshot for today only
-      if (date === new Date().toISOString().slice(0, 10)) {
+      if (date === ymd()) {
         const s = salesRes.rows[0];
         query(
           `INSERT INTO daily_revenue_snapshots (pharmacy_id,snapshot_date,total_sales,sale_count)
@@ -297,8 +298,8 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   // GET /api/reports/margins?from=&to=&category=
   app.get('/api/reports/margins', auth, can('reports:financial'), async (req, res) => {
     const { pharmacyId } = req.user;
-    const from     = req.query.from || new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
-    const to       = req.query.to   || new Date().toISOString().slice(0,10);
+    const from     = req.query.from || ymd(Date.now() - 30*86400000);
+    const to       = req.query.to   || ymd();
     const category = req.query.category || null;
 
     try {
@@ -390,8 +391,8 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   // GET /api/reports/purchasing?from=&to=
   app.get('/api/reports/purchasing', auth, can('reports:nda'), async (req, res) => {
     const { pharmacyId } = req.user;
-    const from = req.query.from || new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
-    const to   = req.query.to   || new Date().toISOString().slice(0,10);
+    const from = req.query.from || ymd(Date.now() - 30*86400000);
+    const to   = req.query.to   || ymd();
 
     try {
       const [spendBySup, poTurnaround, topItems, poStatusSummary] = await Promise.all([
@@ -473,8 +474,8 @@ module.exports = function registerReportsRoutes(app, { query, pool, auth, can, a
   // and who processed the sale.
   app.get('/api/reports/manual-addons', auth, can('reports:financial'), async (req, res) => {
     const { pharmacyId } = req.user;
-    const from = req.query.from || new Date(Date.now() - 30*86400000).toISOString().slice(0,10);
-    const to   = req.query.to   || new Date().toISOString().slice(0,10);
+    const from = req.query.from || ymd(Date.now() - 30*86400000);
+    const to   = req.query.to   || ymd();
 
     try {
       const [summary, rows] = await Promise.all([

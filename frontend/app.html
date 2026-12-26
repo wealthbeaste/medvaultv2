@@ -5278,8 +5278,8 @@ function _timeAgo(ts) {
 function refreshNotifs() {
   const drugs = MedVaultOffline.getDrugs ? MedVaultOffline.getDrugs() : [];
   const now   = new Date();
-  const today = now.toISOString().slice(0, 10);
-  const in30  = new Date(now.getTime() + 30 * 86400000).toISOString().slice(0, 10);
+  const today = now.toLocaleDateString('en-CA');
+  const in30  = new Date(now.getTime() + 30 * 86400000).toLocaleDateString('en-CA');
 
   // De-duplicate: only add a notif once per day per drug+type
   const dayKey = today;
@@ -5705,7 +5705,7 @@ function loadDashboard() {
           const dayIdx = days.indexOf(lbl);
           const diff = dayIdx - (today.getDay() === 0 ? 6 : today.getDay() - 1);
           const d = new Date(today); d.setDate(today.getDate() + diff);
-          const dateStr = d.toISOString().split('T')[0];
+          const dateStr = d.toLocaleDateString('en-CA');
           const match = data.weeklyRevenue.find(r => r.day?.startsWith(dateStr));
           return { label: lbl, revenue: match ? parseFloat(match.revenue) : 0 };
         });
@@ -6185,7 +6185,7 @@ async function toggleSaleDetails(row, id) {
     const res = await fetch(`${MedVaultOffline.API_BASE}/api/sales/${id}/details`, { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('mv_token') } });
     if (!res.ok) throw new Error();
     const d = await res.json();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString('en-CA');
     const items = d.items.map(i => {
       const batches = i.batches.map(b => {
         const expired = b.expiry_date && b.expiry_date < today;
@@ -6295,7 +6295,7 @@ async function backupSalesNow() {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
-    a.href = url; a.download = `medvault-sales-backup-${new Date().toISOString().slice(0,10)}.json`;
+    a.href = url; a.download = `medvault-sales-backup-${new Date().toLocaleDateString('en-CA')}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
     showToast(`✅ Backed up ${data.count} sale(s)`);
@@ -7387,7 +7387,7 @@ function renderActivityLog() {
     if (method && (r.payment_method||'') !== method) return false;
     if (dateFrom || dateTo) {
       const d = new Date(r.created_at);
-      const ymd = d.toISOString().slice(0,10);
+      const ymd = d.toLocaleDateString('en-CA');
       if (dateFrom && ymd < dateFrom) return false;
       if (dateTo && ymd > dateTo) return false;
     }
@@ -7595,7 +7595,7 @@ async function loadCreditPage() {
       body.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--muted)">No credit records yet. Use + Record Credit to add customers who owe you.</td></tr>';
       return;
     }
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toLocaleDateString('en-CA');
     body.innerHTML = credits.map(c => {
       const isOverdue = c.due_date && c.due_date < today && c.status !== 'paid';
       const statusColor = c.status==='paid'?'var(--accent)':isOverdue?'var(--danger)':'var(--warn)';
@@ -7669,8 +7669,8 @@ async function submitCredit() {
 // ADDON 3 — NDA REPORT
 // ════════════════════════════════════════════════════════════
 function loadNDAPage() {
-  const today = new Date().toISOString().split('T')[0];
-  const from  = new Date(Date.now()-30*24*60*60*1000).toISOString().split('T')[0];
+  const today = new Date().toLocaleDateString('en-CA');
+  const from  = new Date(Date.now()-30*24*60*60*1000).toLocaleDateString('en-CA');
   document.getElementById('ndaFrom').value = from;
   document.getElementById('ndaTo').value   = today;
 }
@@ -9998,7 +9998,7 @@ async function openSupplierOrderModal(presetSupplier) {
   document.getElementById('supNewOrderItems').innerHTML = '';
   document.getElementById('supNewOrderTotal').textContent = '';
   const del = document.getElementById('supNewOrderDelivery');
-  if (del) { const d = new Date(); d.setDate(d.getDate()+3); del.value = d.toISOString().slice(0,10); }
+  if (del) { const d = new Date(); d.setDate(d.getDate()+3); del.value = d.toLocaleDateString('en-CA'); }
 
   // Lazy-load suppliers if not yet fetched (user may not have visited Suppliers page)
   if (!MV_SUPPLIERS || !MV_SUPPLIERS.length) {
@@ -10367,13 +10367,13 @@ async function submitSupplierOrder() {
 function initDailySummaryPage() {
   const dateEl = document.getElementById('dsSummaryDate');
   if (dateEl && !dateEl.value) {
-    dateEl.value = new Date().toISOString().slice(0, 10);
+    dateEl.value = new Date().toLocaleDateString('en-CA');
   }
   loadDailySummary();
 }
 
 async function loadDailySummary() {
-  const date  = document.getElementById('dsSummaryDate')?.value || new Date().toISOString().slice(0, 10);
+  const date  = document.getElementById('dsSummaryDate')?.value || new Date().toLocaleDateString('en-CA');
   const base  = MedVaultOffline?.API_BASE || '';
   const token = localStorage.getItem('mv_token');
   if (!token) return;
@@ -10905,9 +10905,9 @@ function initAddonsPage() {
   const to   = document.getElementById('addonTo');
   if (from && !from.value) {
     const d = new Date(); d.setDate(d.getDate() - 30);
-    from.value = d.toISOString().slice(0,10);
+    from.value = d.toLocaleDateString('en-CA');
   }
-  if (to && !to.value) to.value = new Date().toISOString().slice(0,10);
+  if (to && !to.value) to.value = new Date().toLocaleDateString('en-CA');
   loadAddonsReport();
 }
 
@@ -10951,9 +10951,9 @@ function initMarginPage() {
   const to   = document.getElementById('marginTo');
   if (from && !from.value) {
     const d = new Date(); d.setDate(d.getDate() - 30);
-    from.value = d.toISOString().slice(0,10);
+    from.value = d.toLocaleDateString('en-CA');
   }
-  if (to && !to.value) to.value = new Date().toISOString().slice(0,10);
+  if (to && !to.value) to.value = new Date().toLocaleDateString('en-CA');
 }
 
 async function loadMarginReport() {
@@ -11021,9 +11021,9 @@ function initPurchasingPage() {
   const to   = document.getElementById('purchTo');
   if (from && !from.value) {
     const d = new Date(); d.setDate(d.getDate() - 30);
-    from.value = d.toISOString().slice(0,10);
+    from.value = d.toLocaleDateString('en-CA');
   }
-  if (to && !to.value) to.value = new Date().toISOString().slice(0,10);
+  if (to && !to.value) to.value = new Date().toLocaleDateString('en-CA');
 }
 
 async function loadPurchasingReport() {
@@ -11447,7 +11447,7 @@ async function submitDoctor() {
 }
 
 async function loadAppointments() {
-  const date = document.getElementById('apptDate')?.value || new Date().toISOString().slice(0,10);
+  const date = document.getElementById('apptDate')?.value || new Date().toLocaleDateString('en-CA');
   try {
     const r = await requestJSON('/api/clinic/appointments?date='+date);
     const b = document.getElementById('apptsBody');
@@ -11550,7 +11550,7 @@ async function submitAppointment() {
     if (r?.success) {
       closeGenericModal();
       showToast('✅ Appointment booked!');
-      if (typeof loadAppointments === 'function') loadAppointments(new Date().toISOString().slice(0,10));
+      if (typeof loadAppointments === 'function') loadAppointments(new Date().toLocaleDateString('en-CA'));
     } else {
       showToast(r?.error || 'Failed to book appointment', 'err');
     }
@@ -11699,7 +11699,7 @@ async function submitConsultation() {
       closeGenericModal();
       showToast('✅ Consultation saved!');
       if (typeof loadConsultations === 'function') loadConsultations();
-      if (typeof loadAppointments === 'function') loadAppointments(new Date().toISOString().slice(0,10));
+      if (typeof loadAppointments === 'function') loadAppointments(new Date().toLocaleDateString('en-CA'));
     } else {
       showToast(r?.error || 'Failed to save', 'err');
     }

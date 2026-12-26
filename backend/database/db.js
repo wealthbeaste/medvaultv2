@@ -4,6 +4,8 @@
 // MedVault Database — PostgreSQL
 // ============================================================
 
+const { TIMEZONE } = require('../core/localdate');
+
 let pool;
 
 function getPool() {
@@ -29,6 +31,11 @@ const cleanConn = connStr
     keepAlive: true,
   });
 
+  // DATE() and CURRENT_DATE follow the session's time zone.
+  pool.on('connect', (client) => {
+    client.query(`SET TIME ZONE '${TIMEZONE}'`).catch(e => console.error('Time zone not set:', e.message));
+  });
+
   pool.on('error', (err) => {
     console.error('DB pool error:', err.message);
   });
@@ -50,6 +57,7 @@ async function runMigrations() {
   console.log('🔄 Running migrations...');
 
   const stmts = [
+    `ALTER ROLE CURRENT_USER SET timezone TO 'Africa/Kampala'`,
 
     // =========================================================
     // ORGANISATIONS

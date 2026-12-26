@@ -1,4 +1,5 @@
 'use strict';
+const { ymd } = require('../core/localdate');
 
 // ============================================================
 // MedVault — Background Job Scheduler
@@ -216,7 +217,7 @@ async function checkTrialExpiry() {
 // ── DAILY REVENUE SNAPSHOT ────────────────────────────────────
 async function writeDailySnapshots() {
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = ymd();
     const pharmacies = await query(`SELECT id FROM pharmacies WHERE is_active = true`);
     for (const ph of pharmacies.rows) {
       await query(
