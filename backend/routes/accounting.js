@@ -1,4 +1,5 @@
 'use strict';
+const { ymd } = require('../core/localdate');
 const err = require('./_err');
 
 // ============================================================
@@ -118,7 +119,7 @@ module.exports = function registerAccountingRoutes(app, { query, pool, auth, can
       const je = await client.query(
         `INSERT INTO journal_entries (org_id,pharmacy_id,entry_number,description,reference,entry_date,created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [orgId, pharmacyId, num, description, reference||null, entry_date||new Date().toISOString().slice(0,10), userId]
+        [orgId, pharmacyId, num, description, reference||null, entry_date||ymd(), userId]
       );
       const entry = je.rows[0];
 

@@ -1,4 +1,5 @@
 'use strict';
+const { ymd } = require('../core/localdate');
 // ============================================================
 // DHIS2 / Ministry of Health reporting routes
 //
@@ -24,9 +25,8 @@ const { buildDataValueSet } = require('../dhis2/dhis2Service');
 const { validateIndicators } = require('../dhis2/validator');
 
 function resolvePeriod(req) {
-  const now = new Date();
-  const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-  const today = now.toISOString().slice(0, 10);
+  const today = ymd();
+  const firstOfMonth = today.slice(0, 8) + '01';
   return { start: req.query.start || firstOfMonth, end: req.query.end || today };
 }
 
