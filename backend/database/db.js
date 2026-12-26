@@ -2288,6 +2288,31 @@ async function runMigrations() {
       paid_by      INTEGER,
       created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
+    // Purchase records, kept on the existing goods-received tables.
+    `ALTER TABLE grn ADD COLUMN IF NOT EXISTS pos_purchase_date DATE`,
+    `ALTER TABLE grn ADD COLUMN IF NOT EXISTS pos_supplier_name VARCHAR(200)`,
+    `ALTER TABLE grn ADD COLUMN IF NOT EXISTS pos_amount_paid NUMERIC(14,2)`,
+    `ALTER TABLE grn ADD COLUMN IF NOT EXISTS pos_client_ref VARCHAR(80)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_grn_ref ON grn(pharmacy_id, pos_client_ref) WHERE pos_client_ref IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS pos_purchase_payments (
+      id           SERIAL PRIMARY KEY,
+      grn_id       INTEGER NOT NULL REFERENCES grn(id) ON DELETE RESTRICT,
+      pharmacy_id  INTEGER NOT NULL,
+      amount       NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+      method       VARCHAR(20) NOT NULL,
+      reference    VARCHAR(100),
+      paid_by      INTEGER,
+      paid_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE TABLE IF NOT EXISTS pos_purchase_files (
+      grn_id       INTEGER PRIMARY KEY REFERENCES grn(id) ON DELETE RESTRICT,
+      pharmacy_id  INTEGER NOT NULL,
+      name         VARCHAR(120) NOT NULL,
+      mime         VARCHAR(40) NOT NULL,
+      data         TEXT NOT NULL,
+      uploaded_by  INTEGER,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_partner_id INTEGER`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_order_no VARCHAR(60)`,
