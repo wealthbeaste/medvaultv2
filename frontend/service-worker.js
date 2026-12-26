@@ -4,7 +4,7 @@
 // Save this as: service-worker.js (in the same folder as your HTML)
 // ============================================================
 
-const CACHE_NAME = 'medvault-v7';
+const CACHE_NAME = 'medvault-v8';
 // Cached separately so a missing page above cannot stop these.
 const SCRIPTS = ['/js/stock-count.js?v=3', '/js/partners.js?v=2', '/js/saleflow.js?v=2', '/js/customercard.js?v=1', '/js/staffreport.js?v=1', '/js/market.js?v=1'];
 const CACHE_URLS = [
@@ -12,7 +12,6 @@ const CACHE_URLS = [
   '/app',
   '/order',
   '/ai',
-  '/suppliers',
   '/app.html',
   '/order.html',
   'https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap',

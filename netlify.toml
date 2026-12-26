@@ -36,7 +36,7 @@
 
 [[redirects]]
   from = "/suppliers"
-  to = "/suppliers.html"
+  to = "/supplier-portal.html"
   status = 200
 
 [[redirects]]

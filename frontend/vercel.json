@@ -9,7 +9,7 @@
     { "source": "/order",           "destination": "/order.html" },
     { "source": "/admin",           "destination": "/login.html" },
     { "source": "/ai",              "destination": "/ai.html" },
-    { "source": "/suppliers",       "destination": "/suppliers.html" },
+    { "source": "/suppliers",       "destination": "/supplier-portal.html" },
     { "source": "/supplier-portal", "destination": "/supplier-portal.html" },
     { "source": "/supplier",        "destination": "/supplier-portal.html" }
   ],
