@@ -794,6 +794,66 @@ module.exports = function registerMarketplaceRoutes(app, { query, hash, compare,
   // SUPER ADMIN — Marketplace management
   // ══════════════════════════════════════════════════════════
 
+  // Supplier sign-up is public and the admin page prints these fields as HTML.
+  const plain = row => Object.fromEntries(Object.entries(row).map(([k, v]) =>
+    [k, typeof v === 'string' ? v.replace(/[<>"`\\]/g, '').replace(/'/g, '\u2019') : v]));
+
+  // Record commission for any delivered order not yet in the ledger.
+  const recordCommissions = () => query(
+    `INSERT INTO pos_commissions (order_id, supplier_id, order_amount, rate, amount)
+     SELECT o.id, o.supplier_id, o.total_amount, COALESCE(o.pos_commission_rate, s.commission_rate),
+            ROUND(o.total_amount * COALESCE(o.pos_commission_rate, s.commission_rate) / 100)
+       FROM marketplace_orders o JOIN marketplace_suppliers s ON s.id = o.supplier_id
+      WHERE o.status = 'delivered'
+     ON CONFLICT (order_id) DO NOTHING`);
+
+  app.get('/api/marketplace/catalog', auth, async (req, res) => {
+    try {
+      const r = await query(
+        `SELECT p.id, p.supplier_id, s.business_name AS supplier_name, p.name, p.generic_name,
+                p.unit, p.pack_size, p.wholesale_price, p.min_order_qty, p.stock_qty
+           FROM marketplace_products p JOIN marketplace_suppliers s ON s.id = p.supplier_id
+          WHERE p.is_active = true AND s.status = 'approved' AND p.wholesale_price > 0
+          ORDER BY p.name, p.wholesale_price LIMIT 3000`);
+      res.json({ products: r.rows });
+    } catch (e) { return err(res, 500, 'SERVER_ERROR', e.message); }
+  });
+
+  app.get('/api/admin/marketplace/commission-ledger', auth, adminOnly, async (req, res) => {
+    try {
+      await recordCommissions();
+      const rows = (await query(
+        `SELECT c.order_id, c.supplier_id, s.business_name, s.phone, o.order_number,
+                to_char(o.delivered_at, 'YYYY-MM-DD') AS date, c.order_amount, c.rate, c.amount, c.paid_at
+           FROM pos_commissions c
+           JOIN marketplace_suppliers s ON s.id = c.supplier_id
+           JOIN marketplace_orders o ON o.id = c.order_id
+          ORDER BY c.order_id`)).rows;
+      const bySupplier = new Map();
+      for (const row of rows.map(plain)) {
+        const s = bySupplier.get(row.supplier_id)
+          || { id: row.supplier_id, business_name: row.business_name, phone: row.phone, owed: 0, paid: 0, unpaid: [] };
+        if (row.paid_at) s.paid += Number(row.amount);
+        else { s.owed += Number(row.amount); s.unpaid.push(row); }
+        bySupplier.set(s.id, s);
+      }
+      res.json({ suppliers: [...bySupplier.values()].sort((a, b) => b.owed - a.owed) });
+    } catch (e) { return err(res, 500, 'SERVER_ERROR', e.message); }
+  });
+
+  app.post('/api/admin/marketplace/suppliers/:id/commission-paid', auth, adminOnly, async (req, res) => {
+    const ids = (Array.isArray(req.body?.order_ids) ? req.body.order_ids : []).map(Number).filter(Number.isInteger);
+    const reference = String(req.body?.reference || '').trim().slice(0, 100);
+    if (!ids.length || !reference) return err(res, 400, 'VALIDATION_REQUIRED', 'Orders and a payment reference are required');
+    try {
+      const r = await query(
+        `UPDATE pos_commissions SET paid_at = NOW(), paid_ref = $1, paid_by = $2
+          WHERE supplier_id = $3 AND order_id = ANY($4::int[]) AND paid_at IS NULL RETURNING order_id`,
+        [reference, req.user.userId, req.params.id, ids]);
+      res.json({ success: true, orders: r.rows.length });
+    } catch (e) { return err(res, 500, 'SERVER_ERROR', e.message); }
+  });
+
   // GET /api/admin/marketplace/suppliers
   app.get('/api/admin/marketplace/suppliers', auth, adminOnly, async (req, res) => {
     try {
@@ -815,7 +875,7 @@ module.exports = function registerMarketplaceRoutes(app, { query, hash, compare,
            ms.created_at DESC`,
         []
       );
-      res.json({ suppliers: result.rows });
+      res.json({ suppliers: result.rows.map(plain) });
     } catch(e) {
       return err(res, 500, 'SERVER_ERROR', e.message);
     }
@@ -991,8 +1051,8 @@ module.exports = function registerMarketplaceRoutes(app, { query, hash, compare,
                              return err(res, 400, 'VALIDATION_REQUIRED', 'items array is required');
 
     for (const it of items) {
-      if (!it.name || !it.quantity || it.quantity < 1)
-        return err(res, 400, 'VALIDATION_ITEMS', 'Each item needs a name and quantity > 0');
+      if (!Number.isInteger(Number(it.product_id)) || !Number.isInteger(Number(it.quantity)) || Number(it.quantity) < 1)
+        return err(res, 400, 'VALIDATION_ITEMS', "Choose products from the supplier's list. Reload the app if you don't see it.");
     }
 
     const pharmacyId = req.user.pharmacyId;
@@ -1001,10 +1061,26 @@ module.exports = function registerMarketplaceRoutes(app, { query, hash, compare,
     try {
       // Verify supplier is approved
       const supRes = await query(
-        `SELECT id FROM marketplace_suppliers WHERE id = $1 AND status = 'approved'`,
+        `SELECT id, commission_rate FROM marketplace_suppliers WHERE id = $1 AND status = 'approved'`,
         [supplier_id]
       );
       if (!supRes.rows.length) return err(res, 404, 'SUPPLIER_NOT_FOUND', 'Supplier not found or not approved');
+
+      // Names and prices come from the supplier's listing, never from the buyer,
+      // because commission is worked out on them.
+      const listed = (await query(
+        `SELECT id, name, unit, pack_size, wholesale_price, min_order_qty FROM marketplace_products
+          WHERE supplier_id = $1 AND is_active = true AND id = ANY($2::int[])`,
+        [supplier_id, items.map(it => Number(it.product_id))])).rows;
+      const lines = [];
+      for (const it of items) {
+        const p = listed.find(x => x.id === Number(it.product_id));
+        if (!p) return err(res, 400, 'VALIDATION_ITEMS', 'A product is no longer listed by this supplier');
+        if (Number(it.quantity) < p.min_order_qty)
+          return err(res, 400, 'VALIDATION_ITEMS', `${p.name}: minimum order is ${p.min_order_qty}`);
+        lines.push({ product_id: p.id, name: p.name, unit: p.unit, pack_size: p.pack_size,
+                     unit_price: Number(p.wholesale_price), quantity: Number(it.quantity) });
+      }
 
       // Generate order number atomically
       const ctrRes = await query(
@@ -1016,22 +1092,23 @@ module.exports = function registerMarketplaceRoutes(app, { query, hash, compare,
       const order_number = `MKT-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
 
       // Calculate total
-      const total_amount = items.reduce((sum, it) => sum + ((it.unit_price || 0) * it.quantity), 0);
+      const total_amount = lines.reduce((sum, it) => sum + it.unit_price * it.quantity, 0);
 
       // Insert order
       const orderRes = await query(
         `INSERT INTO marketplace_orders
            (order_number, pharmacy_id, supplier_id, placed_by, total_amount,
-            delivery_address, notes, payment_method, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')
+            delivery_address, notes, payment_method, status, pos_commission_rate)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9)
          RETURNING *`,
-        [order_number, pharmacyId, supplier_id, req.user.id,
-         total_amount, delivery_address || null, notes || null, payment_method || 'MTN MoMo']
+        [order_number, pharmacyId, supplier_id, req.user.userId,
+         total_amount, delivery_address || null, notes || null, payment_method || 'MTN MoMo',
+         supRes.rows[0].commission_rate]
       );
       const order = orderRes.rows[0];
 
       // Insert items
-      for (const it of items) {
+      for (const it of lines) {
         await query(
           `INSERT INTO marketplace_order_items
              (order_id, product_id, product_name, unit, pack_size, unit_price, quantity, subtotal)
@@ -1098,7 +1175,7 @@ module.exports = function registerMarketplaceRoutes(app, { query, hash, compare,
       if (status) { sql += ` WHERE mo.status = $1`; params.push(status); }
       sql += ` ORDER BY mo.placed_at DESC LIMIT ${parseInt(limit)}`;
       const result = await query(sql, params);
-      res.json({ orders: result.rows });
+      res.json({ orders: result.rows.map(plain) });
     } catch(e) {
       return err(res, 500, 'SERVER_ERROR', e.message);
     }
