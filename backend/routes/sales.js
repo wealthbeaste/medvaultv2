@@ -18,7 +18,7 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       const voidClause = includeVoided ? '' : 'AND s.voided_at IS NULL';
       const [rows, countRes] = await Promise.all([
         query(
-          `SELECT s.*,json_agg(json_build_object('drug_name',si.drug_name,'quantity',si.quantity,'unit_price',si.unit_price,'total_price',si.total_price,'tax_type',si.tax_type,'tax_amount',si.tax_amount,'unit_label',si.unit_label,'manual_addon_amount',si.manual_addon_amount,'manual_addon_reason',si.manual_addon_reason)) as items
+          `SELECT s.*, (SELECT COALESCE(json_agg(json_build_object('amount', r.refund_amount, 'at', r.created_at)), '[]'::json) FROM sale_returns r WHERE r.sale_id = s.id) AS refunds,json_agg(json_build_object('drug_name',si.drug_name,'quantity',si.quantity,'unit_price',si.unit_price,'total_price',si.total_price,'tax_type',si.tax_type,'tax_amount',si.tax_amount,'unit_label',si.unit_label,'manual_addon_amount',si.manual_addon_amount,'manual_addon_reason',si.manual_addon_reason)) as items
            FROM sales s LEFT JOIN sale_items si ON si.sale_id=s.id
            WHERE s.pharmacy_id=$1 ${voidClause} GROUP BY s.id ORDER BY s.created_at DESC LIMIT $2 OFFSET $3`,
           [pharmacyId, limit, offset]
