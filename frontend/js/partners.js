@@ -13,6 +13,11 @@
   window.currentPartner = partner;
   window.deliveryFee = () => Number(($('delFee')?.value || '').replace(/\D/g, '')) || 0;
 
+  window.agreedPrice = (drugId, shelf) => {
+    const p = partner();
+    const level = p ? p.price_level_id : (typeof _activePriceLevelId !== 'undefined' ? _activePriceLevelId : null);
+    return pricing.level_prices[level]?.[drugId] ?? shelf;
+  };
   // Put the agreed price on each cart line, or go back to the shelf price.
   window.applyAgreedPrices = () => {
     const p = partner();
