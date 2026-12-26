@@ -86,6 +86,20 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
     const finalTotal = Math.max(0, parseFloat(total_amount || 0) - redeemDiscount);
     const pointsEarned = Math.floor(finalTotal / 1000) * EARN_RATE;
 
+    // Delivery fee (already inside total_amount) and partner orders.
+    const deliveryFee = Number(req.body.delivery_fee) || 0;
+    if (deliveryFee < 0 || deliveryFee > 1e6 || deliveryFee > finalTotal)
+      return err(res, 400, 'VALIDATION_INVALID', 'Delivery fee is not valid', 'delivery_fee');
+    let partner = null;
+    const orderNo = String(req.body.pos_order_no || '').trim().slice(0, 60);
+    if (payment_method === 'partner') {
+      partner = (await query(`SELECT id, commission_pct FROM pos_partners WHERE id=$1 AND org_id=$2`,
+        [parseInt(req.body.pos_partner_id) || 0, orgId])).rows[0];
+      if (!partner) return err(res, 400, 'VALIDATION_INVALID', 'Partner not found', 'pos_partner_id');
+      if (!orderNo) return err(res, 400, 'VALIDATION_REQUIRED', 'Order number is required', 'pos_order_no');
+    }
+    const commission = partner ? Math.round((finalTotal - deliveryFee) * Number(partner.commission_pct) / 100) : 0;
+
     const client = await pool.connect();
     try {
       // Receipt counter is incremented on its own connection, OUTSIDE the
@@ -200,6 +214,13 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       }
 
       let vatCollected = 0;
+      if (deliveryFee || partner) {
+        const extra = await client.query(
+          `UPDATE sales SET pos_delivery_fee=$1, pos_partner_id=$2, pos_order_no=$3, pos_commission=$4 WHERE id=$5 RETURNING *`,
+          [deliveryFee, partner?.id || null, partner ? orderNo : null, commission, saleRes.rows[0].id]);
+        saleRes = extra;
+      }
+
       for (const item of items) {
         // Manual flat add-on: staff can add an extra flat amount on top
         // of the drug's existing unit price at sale time. A reason is
@@ -510,6 +531,8 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
         amount_tendered: s.amount_tendered ?? null,
         change_given: s.change_given ?? null,
         payment_reference: s.payment_reference ?? null,
+        delivery_fee: s.pos_delivery_fee ?? 0,
+        order_no: s.pos_order_no ?? null,
         items: items.map(i => ({ ...i,
           returned: back.find(x => x.sale_item_id === i.id)?.qty || 0,
           refund_each: i.quantity ? Number(i.total_price) / i.quantity * factor : 0,

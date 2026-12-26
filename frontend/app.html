@@ -1364,6 +1364,7 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
     <div class="nav-item" id="navInvoices" onclick="go('invoices',this)"><span class="nav-icon">📄</span>Invoices</div>
     <div class="nav-item" id="navPurchaseOrders" onclick="go('purchase-orders',this)"><span class="nav-icon">🛍️</span>Purchase Orders</div>
     <div class="nav-item" id="navStockCount" onclick="go('stock-count',this)"><span class="nav-icon">📝</span>Count &amp; Approve</div>
+    <div class="nav-item" id="navPartners" onclick="go('partners',this)"><span class="nav-icon">🤝</span>Partner Accounts</div>
     <div class="nav-item" id="navWarehouse" onclick="go('warehouse',this)"><span class="nav-icon">🏭</span>Warehouse Count</div>
     <div class="nav-item" id="navLoyalty" onclick="go('loyalty',this)"><span class="nav-icon">⭐</span>Loyalty Programme</div>
     <div class="nav-item" id="navMargins" onclick="go('margins',this)"><span class="nav-icon">📈</span>Margin Report</div>
@@ -1580,6 +1581,14 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
 
 
           <!-- CUSTOMER -->
+          <div id="partnerRow" style="display:none;margin-bottom:8px">
+            <label class="flbl">Class</label>
+            <select id="partnerSel" class="finp" onchange="onPartnerChange()"><option value="">Direct customer</option></select>
+          </div>
+          <div id="partnerBox" style="display:none;margin-bottom:8px">
+            <input id="partnerOrder" class="finp" maxlength="60" autocomplete="off" placeholder="Partner order number (required)">
+            <div id="partnerNote" style="font-size:12px;color:var(--accent);margin-top:6px"></div>
+          </div>
           <div style="display:flex;gap:8px;margin-bottom:8px">
             <div class="dsrch" style="flex:1;margin:0;position:relative">
               <input class="finp" id="custFind" autocomplete="off" placeholder="🔍 Find saved customer" oninput="searchSaleCustomers(this.value)" onfocus="searchSaleCustomers(this.value)" />
@@ -1683,6 +1692,19 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
           </div>
 
 
+          <!-- DELIVERY FEE -->
+          <div style="margin-bottom:12px">
+            <label class="flbl">Delivery fee (UGX)</label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <input id="delFee" class="finp" inputmode="numeric" placeholder="0" oninput="updTotals()" style="flex:1;min-width:90px">
+              <button type="button" class="feeBtn" onclick="setDeliveryFee(0)">None</button>
+              <button type="button" class="feeBtn" onclick="setDeliveryFee(2000)">2,000</button>
+              <button type="button" class="feeBtn" onclick="setDeliveryFee(3000)">3,000</button>
+              <button type="button" class="feeBtn" onclick="setDeliveryFee(4000)">4,000</button>
+            </div>
+            <style>.feeBtn{padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer}</style>
+          </div>
+
           <!-- PRICE LEVEL (Wholesale / Retail / Insurance) -->
           <div id="priceLevelRow" style="display:none;margin-bottom:12px">
             <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px">Price Level</div>
@@ -1750,6 +1772,11 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
               >
                 - UGX 0
               </span>
+            </div>
+
+            <div class="trow" id="feeRow" style="display:none">
+              <span class="tl">Delivery fee</span>
+              <span class="tv" id="tFee">UGX 0</span>
             </div>
 
             <div class="trow" id="loyaltyDiscountRow" style="display:none">
@@ -3287,6 +3314,7 @@ Or open: https://app.medvault.ug</div>
        WAREHOUSE — Cycle Count of Stock
   ════════════════════════════════════════════════════════════ -->
   <div class="page" id="page-stock-count"><div id="scRoot"></div></div>
+  <div class="page" id="page-partners"><div id="ptRoot"></div></div>
 
   <div class="page" id="page-warehouse">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
@@ -4708,6 +4736,7 @@ function canSee(page) {
     'addons':          ['owner','manager'],
     'purchasing':      ['owner','manager'],
     warehouse:         ['owner','manager','pharmacist'],
+    'partners':        ['owner','manager'],
     'stock-count':     ['owner','manager','pharmacist','inventory_manager','cashier','dispensor','staff'],
     'grn':             ['owner','manager','pharmacist'],
     'ap-ledger':       ['owner','manager'],
@@ -4740,7 +4769,7 @@ function canSee(page) {
     return plan === 'enterprise' || role === 'super_admin';
   }
   // NGO/Screening-only plan: hide pharmacy operations, keep clinical/reporting tools
-  const ngoHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
+  const ngoHidden = ['partners','inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris'];
   if (plan === 'ngo_screening' && ngoHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4748,7 +4777,7 @@ function canSee(page) {
   // module + shared tools (dashboard, staff, offline-settings) visible.
   // Mirrors the ngoHidden carve-out above but keyed off business_type
   // (set per-org, independent of plan/billing) rather than plan.
-  const barOnlyHidden = ['inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
+  const barOnlyHidden = ['partners','inventory','sales','orders','customers','whatsapp','credit','variance','tax-report','cashier','forecast','expiry-intel','invoices','purchase-orders','warehouse','stock-count','grn','loyalty','margins','addons','purchasing','ap-ledger','price-levels','returns','suppliers','nda-report','efris','erx','erx-referrals','dhis2-export','pharmacovigilance','hiv-tb','sicklecell','patients','doctors','appointments','consultations','prescriptions','lab-tests','lab-requests','wards','admissions','insurance','daily-summary'];
   if (getBusinessType() === 'bar' && barOnlyHidden.includes(page)) {
     return role === 'super_admin';
   }
@@ -4799,6 +4828,7 @@ function applyRoleUI() {
     'purchase-orders':'navPurchaseOrders',
     warehouse:'navWarehouse',
     'stock-count':'navStockCount',
+    'partners':'navPartners',
     'grn':'navGRN',
   'loyalty':'navLoyalty',
   'margins':'navMargins',
@@ -5401,6 +5431,7 @@ function refreshNotifs() {
 // NAVIGATION
 // ═══════════════════════════════════════════════════════════
 const pageMeta = {
+  'partners': {t:'🤝 Partner Accounts', s:'Agreed prices, statements and payments'},
   'stock-count': {t:'📝 Count & Approve', s:'Staff count, manager accepts'},
   dashboard:         {t:'Good morning 👋',           s:new Date().toLocaleDateString('en-UG',{weekday:'long',day:'numeric',month:'long'})},
   inventory:         {t:'📦 Inventory',              s:'Drug stock — works offline ✅'},
@@ -5942,7 +5973,7 @@ function addToCart(id) {
   const ex = cart.find(x => x.drug_id === id);
   if (ex) ex.quantity++;
   else cart.push({
-    drug_id: id, drug_name: d.name, unit_price: d.unit_price, quantity: 1,
+    drug_id: id, drug_name: d.name, unit_price: Number(d.unit_price) || 0, quantity: 1,
     batch_number: d.batch_number || null, expiry_date: d.expiry_date || null,
     tax_type: d.tax_type || 'zero_rated', unit_label: d.unit_label || 'unit',
     addon_amount: 0, addon_reason: '',
@@ -5952,6 +5983,7 @@ function addToCart(id) {
   renderCart(); updTotals(); showToast('Added: ' + d.name);
 }
 function renderCart() {
+  if (window.applyAgreedPrices) applyAgreedPrices();
   const el = document.getElementById('cartEl');
   document.getElementById('cartCount').textContent = cart.reduce((s,c)=>s+c.quantity,0);
   if (!cart.length) { el.innerHTML='<div class="cempty">💊 No items. Search above to add drugs.</div>'; document.getElementById('chargeBtn').disabled=true; const db=document.getElementById('dispatchBtn'); if(db) db.disabled=true; return; }
@@ -5998,7 +6030,7 @@ function cr(i){cart.splice(i,1);renderCart();updTotals();}
 function updTotals(){
   const sub=cart.reduce((s,c)=>s+(c.unit_price+(c.addon_amount||0))*c.quantity,0);
   const disc=parseFloat(document.getElementById('discInp')?.value)||0;
-  const da=Math.round(sub*disc/100);const tot=sub-da;
+  const da=Math.round(sub*disc/100);const tot=sub-da+(window.deliveryFee?deliveryFee():0);
   document.getElementById('tSub').textContent='UGX '+sub.toLocaleString();
   document.getElementById('tDisc').textContent='- UGX '+da.toLocaleString();
   document.getElementById('tTot').textContent='UGX '+tot.toLocaleString();
@@ -6087,6 +6119,9 @@ let dispatchPollTimer = null;
 async function dispatchToCashier() {
   if (!canDispatch()) { showToast('⛔ Not allowed', 'warn'); return; }
   if (!cart.length) { showToast('⚠️ Cart is empty', 'warn'); return; }
+  if ((window.currentPartner && currentPartner()) || (window.deliveryFee && deliveryFee())) {
+    showToast('⚠️ For delivery or partner orders, use Complete Sale', 'warn'); return;
+  }
 
   const sub  = cart.reduce((s,c)=>s+(c.unit_price*c.quantity),0);
   const disc = parseFloat(document.getElementById('discInp').value)||0;
@@ -6277,6 +6312,8 @@ async function toggleSaleDetails(row, id) {
       <div>Sold by: <b>${esc(d.sold_by || 'Not recorded')}</b></div>
       ${(d.returns || []).map(r => `<div style="color:var(--danger)">↩ Returned: UGX ${Number(r.refund_amount).toLocaleString()} by ${esc(r.refund_method.replace(/_/g,' '))} · ${esc(r.approved_by || '')} · ${esc(r.reason)}</div>`).join('')}
       ${d.cashier ? `<div>Cashier: <b>${esc(d.cashier)}</b></div>` : ''}
+      ${d.order_no ? `<div>Partner order: <b>${esc(d.order_no)}</b></div>` : ''}
+      ${Number(d.delivery_fee) ? `<div>Delivery fee: UGX ${Number(d.delivery_fee).toLocaleString()}</div>` : ''}
       ${d.payment_reference ? `<div>Card ref: ${esc(d.payment_reference)}</div>` : ''}
       ${d.amount_tendered != null ? `<div>Given: UGX ${Number(d.amount_tendered).toLocaleString()} · Change: UGX ${Number(d.change_given).toLocaleString()}</div>` : ''}${items}`;
     if (d.can_return && d.items.some(i => i.quantity > i.returned)) {
@@ -8066,6 +8103,8 @@ go = function(page, el) {
   if (page === 'purchasing')      initPurchasingPage();
   if (page === 'warehouse')       loadWarehousePage();
   if (page === 'stock-count')     loadStockCountPage();
+  if (page === 'partners')        loadPartnersPage();
+  if (page === 'sales' && window.loadPricing) loadPricing();
 };
 
 // ════════════════════════════════════════════════════════════
@@ -10629,6 +10668,7 @@ async function initSalesPriceLevels() {
 }
 
 function onPriceLevelChange() {
+  setTimeout(() => { renderCart(); updTotals(); }, 0);
   const sel = document.getElementById('priceLevelSel');
   _activePriceLevelId = sel?.value ? parseInt(sel.value) : null;
   const level = _priceLevels.find(p => p.id === _activePriceLevelId);
@@ -10759,12 +10799,12 @@ function hideLoyaltyWidget() {
 // Override updTotals to incorporate loyalty redeem and price level discount
 const _origUpdTotals = updTotals;
 function updTotals() {
-  const sub  = cart.reduce((s,c) => s + c.unit_price * c.quantity, 0);
+  const sub  = cart.reduce((s,c) => s + (c.unit_price + (c.addon_amount || 0)) * c.quantity, 0);
   const disc = parseFloat(document.getElementById('discInp')?.value) || 0;
   const da   = Math.round(sub * disc / 100);
 
   // Loyalty redeem
-  const redeemPts = parseInt(document.getElementById('loyaltyRedeemInput')?.value || 0) || 0;
+  const redeemPts = window.currentPartner && currentPartner() ? 0 : parseInt(document.getElementById('loyaltyRedeemInput')?.value || 0) || 0;
   const redeemDisc = redeemPts * 10; // 1 pt = 10 UGX
 
   // Update loyalty redeem value display
@@ -10778,12 +10818,13 @@ function updTotals() {
     tld.textContent   = '- UGX ' + redeemDisc.toLocaleString();
   }
 
-  const tot = Math.max(0, sub - da - redeemDisc);
+  const goods = Math.max(0, sub - da - redeemDisc);
+  const tot = goods + (window.deliveryFee ? deliveryFee() : 0);
 
   // Earn preview
   const earnPreview = document.getElementById('loyaltyEarnPreview');
   if (earnPreview && _loyaltyCustomerId) {
-    const wouldEarn = Math.floor(tot / 1000);
+    const wouldEarn = Math.floor(goods / 1000);
     earnPreview.textContent = wouldEarn > 0
       ? `This sale will earn ${wouldEarn} point(s) (${(wouldEarn*10).toLocaleString()} UGX future value)`
       : 'No points earned on this sale';
@@ -10792,6 +10833,8 @@ function updTotals() {
   document.getElementById('tSub').textContent  = 'UGX ' + sub.toLocaleString();
   document.getElementById('tDisc').textContent = '- UGX ' + da.toLocaleString();
   document.getElementById('tTot').textContent  = 'UGX ' + tot.toLocaleString();
+  document.getElementById('feeRow').style.display = tot > goods ? '' : 'none';
+  document.getElementById('tFee').textContent = 'UGX ' + (tot - goods).toLocaleString();
 
   // VAT breakdown — informational only, prices are VAT-inclusive so this
   // doesn't change the total, it just shows how much of it is tax (for
@@ -10800,7 +10843,7 @@ function updTotals() {
   const vatable = cart.filter(c => c.tax_type === 'vatable');
   if (vatable.length) {
     const vatSum = vatable.reduce((s, c) => {
-      const lineTotal = c.unit_price * c.quantity;
+      const lineTotal = (c.unit_price + (c.addon_amount || 0)) * c.quantity;
       return s + (lineTotal - lineTotal / (1 + _pharmacyVatRate / 100));
     }, 0);
     document.getElementById('vatRateLabel').textContent = _pharmacyVatRate;
@@ -10827,21 +10870,28 @@ function completeSale() {
   if (!canRecordSale()) { showToast('⛔ Not allowed', 'warn'); return; }
   if (!cart.length) return;
 
-  const sub  = cart.reduce((s,c) => s + c.unit_price * c.quantity, 0);
+  const partner = window.currentPartner ? currentPartner() : null;
+  const fee = window.deliveryFee ? deliveryFee() : 0;
+  const orderNo = document.getElementById('partnerOrder').value.trim();
+  if (partner && !orderNo) { showToast('⚠️ Enter the partner order number', 'warn'); return; }
+  const sub  = cart.reduce((s,c) => s + (c.unit_price + (c.addon_amount || 0)) * c.quantity, 0);
   const disc = parseFloat(document.getElementById('discInp').value) || 0;
   const da   = Math.round(sub * disc / 100);
-  const redeemPts  = parseInt(document.getElementById('loyaltyRedeemInput')?.value || 0) || 0;
+  const redeemPts  = partner ? 0 : parseInt(document.getElementById('loyaltyRedeemInput')?.value || 0) || 0;
   const redeemDisc = redeemPts * 10;
-  const tot  = Math.max(0, sub - da - redeemDisc);
-  const cust = document.getElementById('custNm').value.trim() || 'Walk-in';
+  const tot  = Math.max(0, sub - da - redeemDisc) + fee;
+  const typedName = document.getElementById('custNm').value.trim();
+  const cust = typedName || (partner ? partner.name + ' client' : 'Walk-in');
   const custPhone = document.getElementById('custPh').value.trim() || '';
 
   const saleData = {
     customer_name: cust, customer_phone: custPhone,
-    customer_id:   _loyaltyCustomerId || undefined,
-    items: cart, discount_pct: disc, payment_method: payMethod,
+    customer_id:   partner ? undefined : (_loyaltyCustomerId || undefined),
+    items: cart, discount_pct: disc, payment_method: partner ? 'partner' : payMethod,
+    delivery_fee: fee || undefined,
+    pos_partner_id: partner?.id, pos_order_no: partner ? orderNo : undefined,
     subtotal: sub, discount_amount: da + redeemDisc, total_amount: tot,
-    price_level_id:        _activePriceLevelId || undefined,
+    price_level_id:        (partner ? partner.price_level_id : _activePriceLevelId) || undefined,
     loyalty_redeem_points: redeemPts > 0 ? redeemPts : undefined,
   };
 
@@ -10849,7 +10899,7 @@ function completeSale() {
   const { sale, receipt_number } = MedVaultOffline.recordSaleLocal(saleData);
   const isOffline = !MedVaultOffline.isOnline();
 
-  if (cust !== 'Walk-in' || custPhone) {
+  if (!partner && (cust !== 'Walk-in' || custPhone)) {
     try { MedVaultOffline.upsertCustomerFromSale(saleData); } catch(e) {}
   }
 
@@ -10874,7 +10924,9 @@ function completeSale() {
   } else if (rVatRow) {
     rVatRow.style.display = 'none';
   }
-  document.getElementById('rPay').textContent  = payMethod;
+  document.getElementById('rPay').textContent  = partner ? partner.name + ' (pays later)' : payMethod;
+  const rRow = (a, b) => `<div class="rtr" style="margin-top:5px"><span>${a}</span><span>${String(b).replace(/[<>&]/g, '')}</span></div>`;
+  document.getElementById('rExtra').innerHTML = (fee ? rRow('Delivery fee', 'UGX ' + fee.toLocaleString()) : '') + (partner ? rRow('Order number', orderNo) : '');
   document.getElementById('rDisp').textContent = getCurrentUser()?.name || currentUser?.name || '—';
   document.getElementById('rItems').innerHTML  = cart.map(c =>
     `<div class="ri"><span>${c.drug_name}</span><span style="text-align:center">${fmtQty(c.quantity,c.unit_label)}</span><span style="text-align:right">UGX ${(c.unit_price*c.quantity).toLocaleString()}</span></div>`
@@ -10887,6 +10939,7 @@ function completeSale() {
   // Reset
   resetCustomerPick();
   cart = [];
+  if (window.clearPartnerSale) clearPartnerSale();
   document.getElementById('custNm').value = '';
   document.getElementById('custPh').value = '';
   document.getElementById('discInp').value = '';
@@ -14530,7 +14583,7 @@ function renderPriceLevelsGrid() {
       <div style="font-size:11px;color:var(--muted)">discount on all drugs</div>
       <div style="display:flex;gap:8px;margin-top:16px">
         <button onclick="editPriceLevel(${pl.id})" class="btn btn-ghost" style="flex:1;font-size:12px;padding:7px">✏️ Edit</button>
-        <button onclick="openDrugPrices(${pl.id},'${pl.name.replace(/'/g,"\x27")}'')" class="btn btn-ghost" style="flex:1;font-size:12px;padding:7px">🔧 Overrides</button>
+        <button onclick="openDrugPrices(${pl.id})" class="btn btn-ghost" style="flex:1;font-size:12px;padding:7px">🔧 Set prices</button>
       </div>
     </div>`).join('');
 }
@@ -14586,8 +14639,10 @@ async function submitPriceLevel() {
 }
 
 // ── Drug price overrides ──────────────────────────────────
-async function openDrugPrices(plId, plName) {
+var _savedPrices = {};
+async function openDrugPrices(plId) {
   _activePLId = plId;
+  const plName = _plList.find(p => p.id === plId)?.name || '';
   document.getElementById('drugPricesSubtitle').textContent = 'Price level: '+plName;
   document.getElementById('drugPricesCard').style.display   = 'block';
   document.getElementById('drugPricesBody').innerHTML       = '<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted)">Loading…</td></tr>';
@@ -14596,7 +14651,7 @@ async function openDrugPrices(plId, plName) {
   try {
     if (!_drugAllRows.length) {
       try {
-        const r = await fetch(API()+'/api/inventory/drugs?limit=500',{headers:H()});
+        const r = await fetch(API()+'/api/inventory',{headers:H()});
         const d = await r.json();
         _drugAllRows = d.drugs||[];
       } catch(_) {}
@@ -14605,7 +14660,12 @@ async function openDrugPrices(plId, plName) {
         _drugAllRows = allDrugs;
       }
     }
+    try {
+      const r = await fetch(API()+'/api/pos/pricing',{headers:H()});
+      _savedPrices = (await r.json()).level_prices?.[plId] || {};
+    } catch(_) { _savedPrices = {}; }
     renderDrugPricesTable();
+    document.getElementById('drugPricesCard').scrollIntoView({behavior:'smooth'});
   } catch(e) {
     document.getElementById('drugPricesBody').innerHTML = '<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--danger)">Failed to load drugs</td></tr>';
   }
@@ -14635,7 +14695,7 @@ function renderDrugPricesTable() {
       <td style="color:var(--muted)">UGX ${fmt(d.unit_price||d.selling_price||0)}</td>
       <td>
         <input type="number" min="0" placeholder="Override price…"
-          id="dp_${d.id}"
+          id="dp_${d.id}" value="${_savedPrices[d.id] ?? ''}"
           class="chat-input" style="min-height:auto;padding:7px 12px;border-radius:8px;width:150px;font-size:13px"
           onchange="saveDrugPriceOverride(${d.id},${_activePLId},this.value)"/>
       </td>
@@ -14655,7 +14715,7 @@ async function saveDrugPriceOverride(drugId, plId, price) {
       body: JSON.stringify({ drug_id:drugId, price_level_id:plId, price:parseFloat(price) })
     });
     const d = await r.json();
-    if (r.ok) { if(statusEl) statusEl.textContent = '✅'; }
+    if (r.ok) { if(statusEl) statusEl.textContent = '✅'; _savedPrices[drugId] = parseFloat(price); if (window.loadPricing) loadPricing(); }
     else { if(statusEl) statusEl.textContent = '❌'; }
   } catch(e) { if(statusEl) statusEl.textContent = '❌'; }
 }
@@ -15031,5 +15091,6 @@ async function submitNewPrescription() {
 }
 </script>
 <script src="/js/stock-count.js?v=3"></script>
+<script src="/js/partners.js?v=1"></script>
 </body>
 </html>

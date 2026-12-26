@@ -87,7 +87,7 @@ function validate(schema) {
 const schemas = {
   sale: {
     items:          { required: true, type: 'array' },
-    payment_method: { required: true, enum: ['cash', 'momo', 'mtn_momo', 'airtel_money', 'card', 'credit', 'insurance', 'bank_transfer'] },
+    payment_method: { required: true, enum: ['cash', 'momo', 'mtn_momo', 'airtel_money', 'card', 'credit', 'insurance', 'bank_transfer', 'partner'] },
     total_amount:   { required: true, type: 'number', min: 0 },
   },
 
