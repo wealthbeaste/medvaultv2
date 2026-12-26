@@ -3049,7 +3049,7 @@ Or open: https://app.medvault.ug</div>
       <div class="card" style="padding:18px;text-align:center">
         <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px">Expected Cash</div>
         <div id="csExpected" style="font-size:20px;font-weight:800;color:var(--accent)">—</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:4px">float + cash sales</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px">float + cash sales − cash refunds</div>
       </div>
       <div class="card" style="padding:18px;text-align:center">
         <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px">Variance</div>
@@ -6190,12 +6190,71 @@ async function toggleSaleDetails(row, id) {
     }).join('');
     cell.innerHTML = `<div>${esc(new Date(d.created_at).toLocaleString())}</div>
       <div>Sold by: <b>${esc(d.sold_by || 'Not recorded')}</b></div>
+      ${(d.returns || []).map(r => `<div style="color:var(--danger)">↩ Returned: UGX ${Number(r.refund_amount).toLocaleString()} by ${esc(r.refund_method.replace(/_/g,' '))} · ${esc(r.approved_by || '')} · ${esc(r.reason)}</div>`).join('')}
       ${d.cashier ? `<div>Cashier: <b>${esc(d.cashier)}</b></div>` : ''}
       ${d.payment_reference ? `<div>Card ref: ${esc(d.payment_reference)}</div>` : ''}
       ${d.amount_tendered != null ? `<div>Given: UGX ${Number(d.amount_tendered).toLocaleString()} · Change: UGX ${Number(d.change_given).toLocaleString()}</div>` : ''}${items}`;
+    if (d.can_return && d.items.some(i => i.quantity > i.returned)) {
+      const btn = document.createElement('button');
+      btn.textContent = '↩ Return items';
+      btn.style.cssText = 'margin-top:10px;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--s1);color:var(--text);font-weight:700;cursor:pointer';
+      btn.onclick = () => { btn.remove(); openReturnForm(cell, id, d, esc); };
+      cell.appendChild(btn);
+    }
   } catch (e) {
     cell.textContent = 'Could not load details. Check your internet, then tap the sale twice.';
   }
+}
+
+function openReturnForm(cell, saleId, d, esc) {
+  const items = d.items.filter(i => i.quantity > i.returned);
+  const field = 'width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--s1);color:var(--text);font-size:14px';
+  const form = document.createElement('div');
+  form.style.cssText = 'margin-top:12px;border-top:1px solid var(--border);padding-top:8px';
+  form.innerHTML = items.map(i => `<div class="ret-line" data-id="${Number(i.id)}" style="margin-bottom:10px">
+      <div><b>${esc(i.drug_name)}</b>: how many back? (up to ${Number(i.quantity - i.returned)})</div>
+      <input class="ret-qty" type="number" inputmode="numeric" min="0" max="${Number(i.quantity - i.returned)}" placeholder="0" style="${field}">
+      <label style="display:block;margin-top:6px"><input class="ret-shelf" type="checkbox"> Back to shelf (sealed and in good condition)</label>
+    </div>`).join('') +
+    `<input class="ret-reason" maxlength="300" placeholder="Reason for the return" style="${field}">
+     <select class="ret-method" style="${field}">
+       <option value="cash">Refund in cash</option><option value="mtn_momo">Refund by MTN MoMo</option>
+       <option value="airtel_money">Refund by Airtel</option><option value="card">Refund to card</option>
+     </select>
+     <div style="margin-top:6px;color:var(--muted)">Exchanging? Record the return, sell the new item as usual, and hand over only the difference.</div>
+     <div class="ret-total" style="margin-top:8px;font-size:16px;font-weight:800">Give back about: UGX 0</div>
+     <button class="ret-go" style="margin-top:8px;width:100%;padding:12px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:800;cursor:pointer">Approve return</button>`;
+  cell.appendChild(form);
+  const lines = () => [...form.querySelectorAll('.ret-line')].map(l => ({
+    sale_item_id: Number(l.dataset.id),
+    quantity: Number(l.querySelector('.ret-qty').value || 0),
+    restock: l.querySelector('.ret-shelf').checked,
+  }));
+  form.addEventListener('input', () => {
+    const sum = lines().reduce((s, l) => s + l.quantity * d.items.find(i => i.id === l.sale_item_id).refund_each, 0);
+    form.querySelector('.ret-total').textContent = 'Give back about: UGX ' + Math.round(sum).toLocaleString();
+  });
+  const go = form.querySelector('.ret-go');
+  go.onclick = async () => {
+    const reason = form.querySelector('.ret-reason').value.trim();
+    if (!lines().some(l => l.quantity > 0)) return showToast('Enter how many are coming back', 'warn');
+    if (!reason) return showToast('Enter the reason', 'warn');
+    if (!confirm('Approve this return? It cannot be undone.')) return;
+    go.disabled = true;
+    try {
+      const res = await fetch(`${MedVaultOffline.API_BASE}/api/sales/${saleId}/returns`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('mv_token') },
+        body: JSON.stringify({ items: lines(), reason, refund_method: form.querySelector('.ret-method').value }),
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast('❌ ' + (data.message || data.error || 'Return failed'), 'warn'); go.disabled = false; return; }
+      form.innerHTML = `<div style="font-size:18px;font-weight:800;color:var(--accent)">✅ Return recorded. Give the client UGX ${Number(data.refund_amount).toLocaleString()}</div>`;
+      try { await MedVaultOffline.pullFromServer(localStorage.getItem('mv_token')); allDrugs = MedVaultOffline.getDrugs(); } catch (e) {}
+    } catch (e) {
+      showToast('Connection lost. Reopen the sale to check before trying again.', 'warn');
+    }
+  };
 }
 
 function renderSalesPagination(total, totalPages) {
@@ -8201,11 +8260,11 @@ function updateTotalCounted() {
 
 async function updateExpectedCash() {
   try {
-    const res  = await fetch(API() + '/api/dashboard', { headers: H() });
-    const data = await res.json();
-    const cashSales = data.recentSales?.filter(s => s.payment_method === 'cash')
-      .reduce((sum, s) => sum + parseFloat(s.total_amount), 0) || 0;
-    const expected = tillFloat + cashSales;
+    const since = tillOpenTime ? '?since=' + encodeURIComponent(tillOpenTime) : '';
+    const res  = await fetch(API() + '/api/returns/summary' + since, { headers: H() });
+    if (!res.ok) return;
+    const d = await res.json();
+    const expected = tillFloat + d.cash_sales - d.cash_refunds;
     const el = document.getElementById('csExpected');
     if (el) { el.textContent = 'UGX ' + expected.toLocaleString(); el.dataset.value = expected; }
   } catch(e) {}

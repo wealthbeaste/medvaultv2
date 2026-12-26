@@ -21,6 +21,7 @@ module.exports = function registerRoutes(app) {
   require('./auth')(app, deps);
   require('./inventory')(app, deps);
   require('./sales')(app, deps);
+  require('./returns')(app, deps); // customer returns and refunds
   require('./orders')(app, deps);
   require('./customers')(app, deps);
   require('./org')(app, deps);          // branches + transfers + staff
