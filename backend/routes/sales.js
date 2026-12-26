@@ -1,6 +1,7 @@
 'use strict';
 const err = require('./_err');
 const { allocateFefo, reverseAllocations } = require('../inventory/fefo');
+const { canReturn, refundFactor } = require('./returns');
 
 module.exports = function registerSalesRoutes(app, { query, pool, getNextReceiptNumber, auth, validate, schemas, audit }) {
 
@@ -408,6 +409,9 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       if (!saleRes.rows.length) { await client.query('ROLLBACK'); return err(res, 404, 'NOT_FOUND', 'Sale not found'); }
       const before = saleRes.rows[0];
       if (before.voided_at) { await client.query('ROLLBACK'); return err(res, 400, 'ALREADY_VOIDED', 'Sale already voided'); }
+      // Voiding after a return would put the returned stock back twice.
+      const returned = await client.query(`SELECT 1 FROM sale_returns WHERE sale_id=$1 LIMIT 1`, [before.id]);
+      if (returned.rows.length) { await client.query('ROLLBACK'); return err(res, 400, 'HAS_RETURNS', 'This sale has returns, so it cannot be voided'); }
 
       const updRes = await client.query(
         `UPDATE sales SET voided_at=NOW(), voided_by=$1, void_reason=$2 WHERE id=$3 RETURNING *`,
@@ -478,7 +482,7 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
           WHERE s.id = $1 AND s.pharmacy_id = $2`, [id, pharmacyId])).rows[0];
       if (!s) return err(res, 404, 'NOT_FOUND', 'Sale not found');
       const items = (await query(
-        `SELECT id, drug_name, quantity, unit_label, total_price FROM sale_items WHERE sale_id = $1 ORDER BY id`,
+        `SELECT id, drug_id, drug_name, quantity, unit_label, total_price FROM sale_items WHERE sale_id = $1 ORDER BY id`,
         [id])).rows;
       const batches = await optional(
         `SELECT a.sale_item_id, b.batch_number, to_char(b.expiry_date, 'YYYY-MM-DD') AS expiry_date, a.quantity
@@ -489,7 +493,16 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
       const dispatch = (await optional(
         `SELECT u.name AS dispensor_name FROM pending_sales p JOIN users u ON u.id = p.dispensor_id
           WHERE p.sale_id = $1 AND p.pharmacy_id = $2`, [id, pharmacyId]) || [])[0];
+      const returns = await optional(
+        `SELECT r.refund_amount, r.refund_method, r.reason, r.created_at, u.name AS approved_by
+           FROM sale_returns r LEFT JOIN users u ON u.id = r.user_id WHERE r.sale_id = $1 AND r.pharmacy_id = $2 ORDER BY r.id`, [id, pharmacyId]) || [];
+      const back = await optional(
+        `SELECT i.sale_item_id, SUM(i.quantity)::int AS qty FROM sale_return_items i
+           JOIN sale_returns r ON r.id = i.return_id WHERE r.sale_id = $1 GROUP BY i.sale_item_id`, [id]) || [];
+      const factor = refundFactor(s, items);
       res.json({
+        returns,
+        can_return: canReturn(s, req.user.role),
         receipt_number: s.receipt_number,
         created_at: s.created_at,
         sold_by: dispatch ? dispatch.dispensor_name : s.user_name,
@@ -497,7 +510,10 @@ module.exports = function registerSalesRoutes(app, { query, pool, getNextReceipt
         amount_tendered: s.amount_tendered ?? null,
         change_given: s.change_given ?? null,
         payment_reference: s.payment_reference ?? null,
-        items: items.map(i => ({ ...i, batches: batches.filter(b => b.sale_item_id === i.id) })),
+        items: items.map(i => ({ ...i,
+          returned: back.find(x => x.sale_item_id === i.id)?.qty || 0,
+          refund_each: i.quantity ? Number(i.total_price) / i.quantity * factor : 0,
+          batches: batches.filter(b => b.sale_item_id === i.id) })),
       });
     } catch (e) {
       return err(res, 500, 'SERVER_ERROR', e.message);
