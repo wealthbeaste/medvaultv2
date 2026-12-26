@@ -312,6 +312,7 @@ async function runMigrations() {
 
     // Add email column to customers if missing
     `ALTER TABLE customers ADD COLUMN IF NOT EXISTS email VARCHAR(255)`,
+    `ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_class VARCHAR(30) NOT NULL DEFAULT 'retail'`,
 
     // Add idx for customers
     `CREATE INDEX IF NOT EXISTS idx_customers_pharmacy ON customers(pharmacy_id)`,
