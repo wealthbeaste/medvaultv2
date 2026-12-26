@@ -1580,6 +1580,15 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
 
 
           <!-- CUSTOMER -->
+          <div style="display:flex;gap:8px;margin-bottom:8px">
+            <div class="dsrch" style="flex:1;margin:0;position:relative">
+              <input class="finp" id="custFind" autocomplete="off" placeholder="🔍 Find saved customer" oninput="searchSaleCustomers(this.value)" onfocus="searchSaleCustomers(this.value)" />
+              <div class="ddrop" id="custDrop"></div>
+            </div>
+            <button type="button" onclick="newSaleCustomer()" style="padding:0 14px;border-radius:9px;border:1px solid var(--border);background:var(--s2);color:var(--text);font-weight:700;cursor:pointer">+ New</button>
+          </div>
+          <div id="custClassTag" style="display:none;font-size:12px;color:var(--accent);margin-bottom:8px"></div>
+
           <div class="two-inp">
 
             <div class="fgroup">
@@ -1590,6 +1599,7 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
               <input
                 class="finp"
                 id="custNm"
+                oninput="resetCustomerPick()"
                 placeholder="Walk-in customer"
               />
             </div>
@@ -1602,6 +1612,7 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
               <input
                 class="finp"
                 id="custPh"
+                oninput="resetCustomerPick()"
                 placeholder="07XX XXX XXX"
               />
             </div>
@@ -1989,6 +2000,13 @@ function toggleTheme(){var l=document.documentElement.classList.toggle('light');
         <div style="display:flex;flex-direction:column;gap:5px">
           <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px">Notes</label>
           <input id="custNotes" class="chat-input" style="min-height:auto;padding:10px 14px;border-radius:10px" placeholder="e.g. Diabetic patient, prefers generics"/>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px">Customer Class</label>
+          <select id="custClass" class="chat-input" style="min-height:auto;padding:10px 14px;border-radius:10px">
+            <option value="retail">Retail</option><option value="wholesale">Wholesale</option>
+            <option value="insurance">Insurance</option><option value="staff">Staff</option>
+          </select>
         </div>
         <div style="display:flex;flex-direction:column;gap:5px">
           <label style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px">Credit Limit (UGX)</label>
@@ -4253,7 +4271,11 @@ const MedVaultOffline = {
       }
       if(sales.ok && sales.data.sales)       { this.mergeTable('sales', sales.data.sales, {keepUnsynced:true}); gotAny=true; }
       if(orders.ok && orders.data.orders)    { this.mergeTable('orders', orders.data.orders); gotAny=true; }
-      if(customers.ok && customers.data.customers){ this.saveTable('customers', customers.data.customers); gotAny=true; }
+      if(customers.ok && customers.data.customers){
+        const unsent = this.pendingActions().filter(a=>a.type==='customer').map(a=>a.body.name);
+        const local = this.getTable('customers').filter(c=>c._offline && unsent.includes(c.name));
+        this.saveTable('customers', [...customers.data.customers, ...local]); gotAny=true;
+      }
       if(gotAny){
         this.saveMeta({lastSync:new Date().toISOString(),status:'synced'});
         this.updateSyncUI();
@@ -4293,6 +4315,7 @@ const MedVaultOffline = {
           body,
           timeoutMs: 12000,
         });
+        if (action.type === 'customer' && res.status === 409) { action.synced=true; continue; }
         if(!res.ok && res.status>=400 && res.status<500 && ![401,408,429].includes(res.status)){
           action.error = res.data?.message || res.data?.error || ('Error '+res.status);
         }
@@ -5854,7 +5877,63 @@ function searchDrug() {
   </div>`).join('');
   dd.classList.add('open');
 }
-document.addEventListener('click', e => { if (!e.target.closest('.dsrch')) document.getElementById('drugDrop')?.classList.remove('open'); });
+document.addEventListener('click', e => { if (!e.target.closest('.dsrch')) { document.getElementById('drugDrop')?.classList.remove('open'); document.getElementById('custDrop')?.classList.remove('open'); } });
+
+// ── Customer picker on the sales screen ─────────────────────
+const CUSTOMER_CLASSES = { retail: 'Retail', wholesale: 'Wholesale', insurance: 'Insurance', staff: 'Staff' };
+const escText = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let _custMatches = [], _custAutoLevel = false;
+
+function searchSaleCustomers(q) {
+  const dd = document.getElementById('custDrop');
+  q = (q || '').toLowerCase().trim();
+  _custMatches = MedVaultOffline.getCustomers()
+    .filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.phone || '').includes(q))
+    .slice(0, 8);
+  dd.innerHTML = _custMatches.map((c, i) => `<div class="ddi" onclick="pickSaleCustomer(_custMatches[${i}])">
+      <span>${escText(c.name)} ${c.phone ? '· ' + escText(c.phone) : ''}</span>
+      <span style="color:var(--muted);font-size:11px">${CUSTOMER_CLASSES[c.customer_class] || 'Retail'}</span></div>`).join('')
+    || '<div class="ddi" style="color:var(--muted)">No match. Tap + New.</div>';
+  dd.classList.add('open');
+}
+
+function pickSaleCustomer(c) {
+  resetCustomerPick();
+  document.getElementById('custNm').value = c.name || '';
+  document.getElementById('custPh').value = c.phone || '';
+  document.getElementById('custFind').value = '';
+  document.getElementById('custDrop').classList.remove('open');
+  const label = CUSTOMER_CLASSES[c.customer_class] || 'Retail';
+  // Use the price level with the same name as the class, if one is set up.
+  const sel = document.getElementById('priceLevelSel');
+  const level = c.customer_class && c.customer_class !== 'retail'
+    ? [...(sel?.options || [])].find(o => o.value && o.text.toLowerCase().startsWith(label.toLowerCase())) : null;
+  if (level) { sel.value = level.value; onPriceLevelChange(); _custAutoLevel = true; }
+  const tag = document.getElementById('custClassTag');
+  tag.textContent = `${label} customer` + (level ? ` · ${level.text} price applied` : '');
+  tag.style.display = 'block';
+  if (c.phone && typeof checkLoyaltyOnCustomer === 'function') checkLoyaltyOnCustomer(c.phone);
+}
+
+// Forget the picked customer, and undo any price it applied.
+function resetCustomerPick() {
+  const tag = document.getElementById('custClassTag');
+  if (tag) tag.style.display = 'none';
+  if (!_custAutoLevel) return;
+  _custAutoLevel = false;
+  const sel = document.getElementById('priceLevelSel');
+  sel.value = '';
+  document.getElementById('discInp').value = '';
+  onPriceLevelChange();
+}
+
+let _custForSale = false;
+function newSaleCustomer() {
+  openAddCustomer();
+  _custForSale = true;
+  document.getElementById('custName').value = document.getElementById('custNm').value;
+  document.getElementById('custPhone').value = document.getElementById('custPh').value;
+}
 
 function addToCart(id) {
   const d = (allDrugs || MedVaultOffline.getDrugs()).find(x => String(x.id) === String(id));
@@ -5970,7 +6049,7 @@ function completeSale() {
   const dispNotice = document.getElementById('dispatchSentNotice'); if (dispNotice) dispNotice.remove();
 
   // Reset cart
-  cart=[]; document.getElementById('custNm').value=''; document.getElementById('custPh').value=''; document.getElementById('discInp').value='';
+  resetCustomerPick(); cart=[]; document.getElementById('custNm').value=''; document.getElementById('custPh').value=''; document.getElementById('discInp').value='';
   renderCart(); updTotals();
 
   if (isOffline) {
@@ -6438,14 +6517,15 @@ async function loadCustomers() {
       <div class="cav" style="background:${avatarColors[i % avatarColors.length]};flex-shrink:0">${initials}</div>
       <div class="cinf" style="flex:1;min-width:0">
         <div class="cnm" style="display:flex;align-items:center;gap:6px">
-          ${c.name}
+          ${escText(c.name)}
+          <span style="font-size:10px;border:1px solid var(--border);color:var(--muted);padding:1px 6px;border-radius:4px">${CUSTOMER_CLASSES[c.customer_class] || 'Retail'}</span>
           ${isOffline ? '<span style="font-size:10px;background:rgba(255,165,0,0.15);color:orange;padding:1px 5px;border-radius:4px">offline</span>' : ''}
         </div>
         <div class="cph" style="font-size:12px;color:var(--muted)">
-          ${hasPhone ? '📞 ' + c.phone : '<span style="color:var(--muted)">No phone</span>'}
-          ${c.email ? ' · ' + c.email : ''}
+          ${hasPhone ? '📞 ' + escText(c.phone) : '<span style="color:var(--muted)">No phone</span>'}
+          ${c.email ? ' · ' + escText(c.email) : ''}
         </div>
-        ${c.notes ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;font-style:italic">📝 ${c.notes}</div>` : ''}
+        ${c.notes ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;font-style:italic">📝 ${escText(c.notes)}</div>` : ''}
         <div style="font-size:11px;color:var(--muted);margin-top:2px">Last activity: ${lastStr}</div>
       </div>
       <div class="crt" style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
@@ -6472,6 +6552,8 @@ let editingCustomerId = null;
 
 function openAddCustomer() {
   editingCustomerId = null;
+  _custForSale = false;
+  document.getElementById('custClass').value = 'retail';
   document.getElementById('addCustTitle').textContent = '👤 Add Customer';
   document.getElementById('addCustBtn').textContent = '✅ Save Customer';
   ['custName','custPhone','custEmail','custNotes','custCreditLimit'].forEach(id => document.getElementById(id).value = '');
@@ -6480,6 +6562,8 @@ function openAddCustomer() {
 
 function editCustomer(c) {
   editingCustomerId = c.id;
+  _custForSale = false;
+  document.getElementById('custClass').value = c.customer_class || 'retail';
   document.getElementById('addCustTitle').textContent = '✏️ Edit Customer';
   document.getElementById('addCustBtn').textContent = '✅ Update Customer';
   document.getElementById('custName').value  = c.name  || '';
@@ -6505,9 +6589,17 @@ async function submitAddCustomer() {
   const btn = document.getElementById('addCustBtn');
   btn.disabled = true; btn.textContent = '⏳ Saving…';
   try {
+    const customer_class = document.getElementById('custClass').value;
+    const record = { name, phone, email, notes, credit_limit, customer_class };
     if (!token || !MedVaultOffline.isOnline()) {
+      if (editingCustomerId) { showToast('Connect to the internet to edit a customer', 'warn'); return; }
+      const saved = { id: 'offline_cust_' + Date.now(), ...record, _offline: true, created_at: new Date().toISOString() };
+      MedVaultOffline.saveTable('customers', [saved, ...MedVaultOffline.getTable('customers')]);
+      MedVaultOffline.queueAction({ type: 'customer', method: 'POST', url: '/api/customers/manual', body: record });
       showToast('✅ Customer saved offline — will sync when connected','warn');
-      closeAddCustomer(); return;
+      const forSale = _custForSale; closeAddCustomer();
+      if (forSale) pickSaleCustomer(saved);
+      return;
     }
     const url = editingCustomerId
       ? (MedVaultOffline.API_BASE + '/api/customers/' + editingCustomerId)
@@ -6515,13 +6607,17 @@ async function submitAddCustomer() {
     const method = editingCustomerId ? 'PUT' : 'POST';
     const res = await fetch(url, {
       method, headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, phone, email, notes, credit_limit }),
+      body: JSON.stringify(record),
     });
     const data = await res.json();
     if (data.error) { showToast('❌ ' + data.error, 'error'); return; }
     showToast(editingCustomerId ? '✅ Customer updated!' : '✅ Customer added!');
+    const forSale = _custForSale;
     closeAddCustomer();
-    loadCustomers();
+    if (forSale && data.customer) {
+      MedVaultOffline.mergeTable('customers', [data.customer]);
+      pickSaleCustomer(data.customer);
+    } else loadCustomers();
   } catch(e) { showToast('❌ ' + e.message, 'error'); }
   finally { btn.disabled = false; btn.textContent = editingCustomerId ? '✅ Update Customer' : '✅ Save Customer'; }
 }
@@ -10788,6 +10884,7 @@ function completeSale() {
   const dispNotice = document.getElementById('dispatchSentNotice'); if (dispNotice) dispNotice.remove();
 
   // Reset
+  resetCustomerPick();
   cart = [];
   document.getElementById('custNm').value = '';
   document.getElementById('custPh').value = '';
