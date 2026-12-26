@@ -17,8 +17,8 @@
     const root = $('stRoot');
     if (!$('stFrom')) {
       root.innerHTML = `<div class="card" style="padding:16px">
-        <div style="display:flex;gap:8px"><label style="flex:1">From<input type="date" id="stFrom" style="${field}" value="${day(Date.now() - 30 * 86400000)}"></label>
-          <label style="flex:1">To<input type="date" id="stTo" style="${field}" value="${day(Date.now())}"></label></div>
+        <div style="display:flex;gap:8px"><label style="flex:1;min-width:0">From<input type="date" id="stFrom" style="${field}" value="${day(Date.now() - 30 * 86400000)}"></label>
+          <label style="flex:1;min-width:0">To<input type="date" id="stTo" style="${field}" value="${day(Date.now())}"></label></div>
         <select id="stBranch" style="${field};margin-top:8px;display:none"><option value="">All branches</option></select>
         <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
           <button style="${button};background:var(--accent);color:#000" id="stShow">Show</button>
