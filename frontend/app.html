@@ -4461,7 +4461,7 @@ const MedVaultOffline = {
     const today=new Date().toDateString();
     const ts=sales.filter(s=>new Date(s.created_at).toDateString()===today);
     return {
-      revenueToday:ts.reduce((s,x)=>s+(Number(x.total_amount)||0),0),
+      revenueToday:ts.reduce((s,x)=>s+(Number(x.total_amount)||0),0) - this.refundsOn(sales,today),
       transactionsToday:ts.length,
       lowStockCount:drugs.filter(d=>d.quantity<=d.threshold).length,
       expiringCount:drugs.filter(d=>{const days=Math.ceil((new Date(d.expiry_date)-new Date())/86400000);return days<=30&&days>=0;}).length,
@@ -4469,12 +4469,17 @@ const MedVaultOffline = {
     };
   },
 
+  // Money given back on a day, whenever the original sale was made.
+  refundsOn(sales, day){
+    return sales.reduce((t,s)=>t+(s.refunds||[]).filter(r=>new Date(r.at).toDateString()===day).reduce((a,r)=>a+(Number(r.amount)||0),0),0);
+  },
+
   getWeeklyRevenue(){
     const sales=this.getTable('sales');
     return Array.from({length:7},(_,i)=>{
       const d=new Date(); d.setDate(d.getDate()-(6-i));
       const label=d.toLocaleDateString('en-UG',{weekday:'short'});
-      const revenue=sales.filter(s=>new Date(s.created_at).toDateString()===d.toDateString()).reduce((s,x)=>s+(Number(x.total_amount)||0),0);
+      const revenue=sales.filter(s=>new Date(s.created_at).toDateString()===d.toDateString()).reduce((s,x)=>s+(Number(x.total_amount)||0),0) - this.refundsOn(sales,d.toDateString());
       return {label,revenue};
     });
   },
@@ -10410,6 +10415,8 @@ function renderDailySummary(data) {
   if (alertsEl) {
     const a = data.alerts || {};
     let html = '';
+    if (s.returns_count > 0)
+      html += `<div style="background:var(--s2);border:1px solid var(--border);border-radius:10px;padding:10px 14px;margin-bottom:8px;font-size:13px">↩ <strong>${Number(s.returns_count)} return(s)</strong>, ${fmt(s.returns_total)} refunded. Revenue above is after refunds.</div>`;
     if (a.low_stock_count > 0)
       html += `<div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.2);border-radius:10px;padding:10px 14px;margin-bottom:8px;font-size:13px">⚠️ <strong>${a.low_stock_count} drug(s)</strong> are below their reorder threshold</div>`;
     if (a.expiring_count > 0)
