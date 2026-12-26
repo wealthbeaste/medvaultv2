@@ -2274,6 +2274,7 @@ async function runMigrations() {
       recorded_by INTEGER REFERENCES users(id),
       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
+    `ALTER TABLE customers ADD COLUMN IF NOT EXISTS pos_details JSONB`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_delivery_fee NUMERIC(12,2) NOT NULL DEFAULT 0`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_partner_id INTEGER`,
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS pos_order_no VARCHAR(60)`,
